@@ -1,0 +1,4 @@
+# 混淆规则（release 构建默认关闭，见 entry/build-profile.json5）
+-enable-property-obfuscation
+-enable-toplevel-obfuscation
+-enable-filename-obfuscation

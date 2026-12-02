@@ -1,0 +1,270 @@
+﻿/*
+ * YunX (云析) 鸿蒙版 - 下载管理页
+ * Copyright (C) 2026 CYQawa  (AGPL-3.0)
+ */
+
+import { promptAction } from '@kit.ArkUI';
+import { DownloadEngine, DownloadTask, TaskStatus } from '../download/DownloadEngine';
+import { SettingsStore } from '../common/SettingsStore';
+import { AppTheme } from '../common/SystemBar';
+
+@Component
+export struct DownloadView {
+  @StorageProp('downloadTick') @Watch('onTick') tick: number = 0;
+  @StorageProp('isDarkMode') isDark: boolean = false;
+  @StorageProp('sys_status_bar_height') statusBarH: number = 32;
+  @StorageProp('sys_nav_bar_height') navBarH: number = 20;
+  @State tasks: DownloadTask[] = [];
+
+  aboutToAppear(): void {
+    DownloadEngine.get().load();
+    this.refresh();
+  }
+
+  onTick(): void {
+    this.refresh();
+  }
+
+  private refresh(): void {
+    const engine = DownloadEngine.get();
+    engine.tasks.forEach((t: DownloadTask) => {
+      t.recalc();
+    });
+    this.tasks = engine.tasks.slice(0);
+  }
+
+  private bottomPad(): number {
+    return 58 + this.navBarH + 34;
+  }
+
+  build() {
+    Column() {
+      this.header()
+
+      if (this.tasks.length === 0) {
+        this.emptyState()
+      } else {
+        List({ space: 12 }) {
+          ForEach(this.tasks, (task: DownloadTask) => {
+            ListItem() {
+              this.taskCard(task)
+            }
+          }, (task: DownloadTask) => task.id)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .padding({ left: 16, right: 16, top: 4, bottom: this.bottomPad() })
+        .scrollBar(BarState.Off)
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  header() {
+    Column() {
+      Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
+      Row() {
+        Column({ space: 1 }) {
+          Text('下载')
+            .fontSize(19)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Color.White)
+          Text(`${this.tasks.length} 个任务 · 并发 ${SettingsStore.get().concurrency}`)
+            .fontSize(11)
+            .fontColor(AppTheme.headerSubText())
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+
+        if (this.tasks.length > 0) {
+          Button('全部暂停')
+            .fontSize(12)
+            .height(30)
+            .backgroundColor('#33FFFFFF')
+            .fontColor(Color.White)
+            .borderRadius(9)
+            .onClick(() => {
+              DownloadEngine.get().pauseAll();
+              this.refresh();
+            })
+        }
+      }
+      .width('100%')
+      .padding({ left: 20, right: 20, top: 8, bottom: 18 })
+    }
+    .width('100%')
+    .linearGradient({
+      angle: 135,
+      colors: [[$r('app.color.brand_primary'), 0.0], [AppTheme.gradientEnd(this.isDark), 1.0]]
+    })
+  }
+
+  @Builder
+  emptyState() {
+    Column({ space: 12 }) {
+      Text('📥')
+        .fontSize(48)
+      Text('还没有下载任务')
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+      Text('去解析页粘贴分享链接开始下载')
+        .fontSize(12)
+        .fontColor(AppTheme.textSecondary(this.isDark))
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
+  taskCard(task: DownloadTask) {
+    Column({ space: 10 }) {
+      Row({ space: 10 }) {
+        Column() {
+          Text(this.statusEmoji(task))
+            .fontSize(18)
+        }
+        .width(40)
+        .height(40)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.statusBg(task))
+        .borderRadius(10)
+
+        Column({ space: 3 }) {
+          Text(task.name)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(AppTheme.textPrimary(this.isDark))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.subtitle(task))
+            .fontSize(11)
+            .fontColor(task.status === TaskStatus.FAILED ? $r('app.color.danger') : AppTheme.textSecondary(this.isDark))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+
+        Text(`${task.progress()}%`)
+          .fontSize(15)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.statusColor(task))
+      }
+      .width('100%')
+
+      Progress({ value: task.progress(), total: 100, type: ProgressType.Linear })
+        .width('100%')
+        .height(6)
+        .color(this.statusColor(task))
+        .backgroundColor(AppTheme.divider(this.isDark))
+
+      Row({ space: 8 }) {
+        if (task.status === TaskStatus.DOWNLOADING) {
+          Text(`⚡ ${DownloadEngine.formatSpeed(DownloadEngine.get().speedOf(task.id))}`)
+            .fontSize(11)
+            .fontColor($r('app.color.brand_primary_dark'))
+        }
+        Blank()
+        if (task.status === TaskStatus.DOWNLOADING || task.status === TaskStatus.QUEUED) {
+          Button('暂停')
+            .fontSize(12)
+            .height(28)
+            .backgroundColor(AppTheme.chipBg(this.isDark))
+            .fontColor(AppTheme.textPrimary(this.isDark))
+            .borderRadius(8)
+            .onClick(() => {
+              DownloadEngine.get().pause(task.id);
+              this.refresh();
+            })
+        }
+        if (task.status === TaskStatus.PAUSED || task.status === TaskStatus.FAILED) {
+          Button(task.status === TaskStatus.FAILED ? '重试' : '继续')
+            .fontSize(12)
+            .height(28)
+            .backgroundColor($r('app.color.brand_primary'))
+            .borderRadius(8)
+            .onClick(() => {
+              DownloadEngine.get().start(task.id);
+              this.refresh();
+            })
+        }
+        Button('删除')
+          .fontSize(12)
+          .height(28)
+          .backgroundColor(AppTheme.dangerBg(this.isDark))
+          .fontColor($r('app.color.danger'))
+          .borderRadius(8)
+          .onClick(() => {
+            DownloadEngine.get().remove(task.id, true);
+            this.refresh();
+            promptAction.showToast({ message: '任务已删除' });
+          })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding(14)
+    .backgroundColor(AppTheme.cardBg(this.isDark))
+    .borderRadius(16)
+  }
+
+  private statusEmoji(task: DownloadTask): string {
+    switch (task.status) {
+      case TaskStatus.DONE:
+        return '✅';
+      case TaskStatus.DOWNLOADING:
+        return '⬇️';
+      case TaskStatus.PAUSED:
+        return '⏸️';
+      case TaskStatus.FAILED:
+        return '❌';
+      default:
+        return '🕐';
+    }
+  }
+
+  private statusBg(task: DownloadTask): ResourceColor {
+    switch (task.status) {
+      case TaskStatus.DONE:
+        return AppTheme.statusDoneBg(this.isDark);
+      case TaskStatus.FAILED:
+        return AppTheme.dangerBg(this.isDark);
+      default:
+        return AppTheme.chipBg(this.isDark);
+    }
+  }
+
+  private statusColor(task: DownloadTask): ResourceColor {
+    switch (task.status) {
+      case TaskStatus.DONE:
+        return $r('app.color.success');
+      case TaskStatus.FAILED:
+        return $r('app.color.danger');
+      case TaskStatus.PAUSED:
+        return $r('app.color.warning');
+      default:
+        return $r('app.color.brand_primary');
+    }
+  }
+
+  private subtitle(task: DownloadTask): string {
+    const total = DownloadEngine.formatSize(task.totalSize);
+    const done = DownloadEngine.formatSize(task.downloaded);
+    switch (task.status) {
+      case TaskStatus.DONE:
+        return `已完成 · ${total}`;
+      case TaskStatus.DOWNLOADING:
+        return `${done} / ${total}`;
+      case TaskStatus.PAUSED:
+        return `已暂停 · ${done} / ${total}`;
+      case TaskStatus.FAILED:
+        return task.error.length > 0 ? task.error : `失败 · ${done} / ${total}`;
+      default:
+        return `等待中 · ${total}`;
+    }
+  }
+}

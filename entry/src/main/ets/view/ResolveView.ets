@@ -1,0 +1,757 @@
+﻿/*
+ * YunX (云析) 鸿蒙版 - 解析页
+ * Copyright (C) 2026 CYQawa  (AGPL-3.0)
+ */
+
+import { pasteboard } from '@kit.BasicServicesKit';
+import { promptAction } from '@kit.ArkUI';
+import { Log } from '../common/Log';
+import { SettingsStore } from '../common/SettingsStore';
+import { AppTheme } from '../common/SystemBar';
+import { DownloadEngine } from '../download/DownloadEngine';
+import { DownloadEntry, ShareDetail, ShareFile } from '../model/ShareModels';
+import { ParsedShare, platformDisplayName, platformLogo, SharePlatform } from '../model/Platform';
+import { ShareLinkParser } from '../network/ShareLinkParser';
+import { VideoMedia, VideoResult } from '../platform/NetdiskApi';
+import { PlatformRegistry } from '../platform/PlatformRegistry';
+import { VideoRegistry } from '../platform/video/VideoRegistry';
+import { LoginSheet } from './LoginSheet';
+
+class DirRef {
+  id: string = '';
+  name: string = '';
+
+  constructor(id: string, name: string) {
+    this.id = id;
+    this.name = name;
+  }
+}
+
+const PAD_H: number = 16;
+
+@Component
+export struct ResolveView {
+  @StorageProp('isDarkMode') isDark: boolean = false;
+  @StorageProp('sys_status_bar_height') statusBarH: number = 32;
+  @StorageProp('sys_nav_bar_height') navBarH: number = 20;
+  @State input: string = '';
+  @State busy: boolean = false;
+  @State statusText: string = '';
+  @State statusIsError: boolean = false;
+  @State recognized: string = '';
+  @State parsed: ParsedShare | null = null;
+  @State detail: ShareDetail | null = null;
+  @State files: ShareFile[] = [];
+  @State dirStack: DirRef[] = [];
+  @State video: VideoResult | null = null;
+  @State showLogin: boolean = false;
+  @State loginPlatform: SharePlatform = SharePlatform.QUARK;
+  @State needLogin: boolean = false;
+
+  aboutToAppear(): void {
+    this.autoDetectClipboard();
+  }
+
+  build() {
+    Column() {
+      this.header()
+      Scroll() {
+        Column({ space: 12 }) {
+          this.inputCard()
+          if (this.recognized.length > 0 && this.parsed !== null) {
+            this.recognizedChip(this.parsed)
+          }
+          if (this.needLogin) {
+            this.loginBanner()
+          }
+          if (this.busy || this.statusText.length > 0) {
+            this.statusCard()
+          }
+          if (this.detail !== null && this.files.length > 0) {
+            this.fileListCard()
+          }
+          if (this.video !== null) {
+            this.videoCard()
+          }
+          this.platformGrid()
+        }
+        .width('100%')
+        .padding({ left: PAD_H, right: PAD_H, bottom: this.bottomPad() })
+      }
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+    .bindSheet(this.showLogin, this.loginSheetBuilder(), {
+      height: SheetSize.LARGE,
+      dragBar: true,
+      backgroundColor: AppTheme.cardBg(this.isDark)
+    })
+  }
+
+  @Builder
+  loginSheetBuilder() {
+    LoginSheet({
+      sheetTitle: `登录${platformDisplayName(this.loginPlatform)}`,
+      loginUrl: PlatformRegistry.loginUrlOf(this.loginPlatform),
+      cookieDomain: PlatformRegistry.cookieDomainOf(this.loginPlatform),
+      onSaved: (cookie: string) => {
+        SettingsStore.get().setCookie(this.loginPlatform, cookie);
+        this.needLogin = false;
+        this.showLogin = false;
+        this.toast('登录信息已保存');
+      },
+      onClose: () => {
+        this.showLogin = false;
+      }
+    })
+  }
+
+  @Builder
+  header() {
+    Column() {
+      Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
+      Row({ space: 10 }) {
+        Image($r('app.media.app_icon'))
+          .width(38)
+          .height(38)
+          .borderRadius(11)
+        Column({ space: 1 }) {
+          Text('云析')
+            .fontSize(19)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Color.White)
+          Text('粘贴链接 · 高速下载')
+            .fontSize(11)
+            .fontColor(AppTheme.headerSubText())
+        }
+        .alignItems(HorizontalAlign.Start)
+        Blank()
+        Column({ space: 1 }) {
+          Text(`${DownloadEngine.get().downloadedCount()}`)
+            .fontSize(16)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Color.White)
+          Text('已完成')
+            .fontSize(9)
+            .fontColor(AppTheme.headerSubText())
+        }
+        .alignItems(HorizontalAlign.End)
+      }
+      .width('100%')
+      .padding({ left: 20, right: 20, top: 8, bottom: 18 })
+    }
+    .width('100%')
+    .linearGradient({
+      angle: 135,
+      colors: [[$r('app.color.brand_primary'), 0.0], [AppTheme.gradientEnd(this.isDark), 1.0]]
+    })
+  }
+
+  @Builder
+  inputCard() {
+    Column({ space: 12 }) {
+      Row({ space: 8 }) {
+        SymbolGlyph($r('sys.symbol.link'))
+          .fontSize(16)
+          .fontColor([$r('app.color.brand_primary')])
+        Text('分享链接')
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+      }
+      .width('100%')
+
+      TextArea({ text: this.input, placeholder: '粘贴网盘 / 视频分享链接，或整段分享文案' })
+        .height(100)
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .borderRadius(12)
+        .fontSize(14)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .placeholderColor(AppTheme.textSecondary(this.isDark))
+        .padding(12)
+        .onChange((value: string) => {
+          this.input = value;
+          this.detect(value);
+        })
+
+      Row({ space: 10 }) {
+        Button('粘贴')
+          .fontSize(13)
+          .height(36)
+          .backgroundColor(AppTheme.chipBg(this.isDark))
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .borderRadius(10)
+          .onClick(() => {
+            this.pasteFromClipboard();
+          })
+        Button('清空')
+          .fontSize(13)
+          .height(36)
+          .backgroundColor(AppTheme.chipBg(this.isDark))
+          .fontColor(AppTheme.textSecondary(this.isDark))
+          .borderRadius(10)
+          .onClick(() => {
+            this.reset();
+          })
+        Blank()
+        Button(this.busy ? '解析中…' : '开始解析')
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .height(40)
+          .padding({ left: 22, right: 22 })
+          .enabled(!this.busy && this.input.length > 0)
+          .backgroundColor($r('app.color.brand_primary'))
+          .borderRadius(12)
+          .onClick(() => {
+            this.doParse();
+          })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .backgroundColor(AppTheme.cardBg(this.isDark))
+    .borderRadius(18)
+    .padding(16)
+  }
+
+  @Builder
+  recognizedChip(p: ParsedShare) {
+    Row({ space: 8 }) {
+      Image(platformLogo(p.platform))
+        .width(20)
+        .height(20)
+        .borderRadius(5)
+      Text(`${platformDisplayName(p.platform)}${p.pwd.length > 0 ? ` · 提取码 ${p.pwd}` : ''}`)
+        .fontSize(13)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.brand_primary_dark'))
+        .layoutWeight(1)
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+    .backgroundColor(AppTheme.chipBgActive(this.isDark))
+    .borderRadius(10)
+  }
+
+  @Builder
+  loginBanner() {
+    Row({ space: 10 }) {
+      Text('🔐')
+        .fontSize(18)
+      Text('该平台需要登录后才能解析下载')
+        .fontSize(13)
+        .fontColor(AppTheme.loginBannerText(this.isDark))
+        .layoutWeight(1)
+      Button('去登录')
+        .fontSize(13)
+        .height(32)
+        .backgroundColor('#D97706')
+        .borderRadius(9)
+        .onClick(() => {
+          this.showLogin = true;
+        })
+    }
+    .width('100%')
+    .padding(14)
+    .backgroundColor(AppTheme.loginBannerBg(this.isDark))
+    .borderRadius(10)
+  }
+
+  @Builder
+  statusCard() {
+    Row({ space: 10 }) {
+      if (this.busy) {
+        LoadingProgress()
+          .width(20)
+          .height(20)
+          .color($r('app.color.brand_primary'))
+      }
+      Text(this.statusText)
+        .fontSize(13)
+        .fontColor(this.statusIsError ? $r('app.color.danger') : AppTheme.textSecondary(this.isDark))
+        .layoutWeight(1)
+        .maxLines(3)
+    }
+    .width('100%')
+    .padding(14)
+    .backgroundColor(this.statusIsError ? AppTheme.errorBg(this.isDark) : AppTheme.cardBg(this.isDark))
+    .borderRadius(10)
+  }
+
+  @Builder
+  fileListCard() {
+    Column({ space: 0 }) {
+      Row({ space: 8 }) {
+        if (this.dirStack.length > 0) {
+          Button('‹ 返回')
+            .fontSize(12)
+            .height(30)
+            .backgroundColor(AppTheme.chipBg(this.isDark))
+            .fontColor(AppTheme.textPrimary(this.isDark))
+            .borderRadius(8)
+            .onClick(() => {
+              this.goBackDir();
+            })
+        }
+        Text(this.currentPath())
+          .fontSize(12)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        Text(`${this.files.length} 项`)
+          .fontSize(11)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12, bottom: 8 })
+
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
+
+      ForEach(this.files, (item: ShareFile, index: number) => {
+        Column({ space: 0 }) {
+          Row({ space: 12 }) {
+            Column() {
+              Text(item.isDir ? '📁' : this.fileIcon(item.name))
+                .fontSize(20)
+            }
+            .width(40)
+            .height(40)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(AppTheme.chipBg(this.isDark))
+            .borderRadius(10)
+
+            Column({ space: 3 }) {
+              Text(item.name)
+                .fontSize(14)
+                .fontColor(AppTheme.textPrimary(this.isDark))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(item.isDir ? '文件夹' : DownloadEngine.formatSize(item.size))
+                .fontSize(11)
+                .fontColor(AppTheme.textSecondary(this.isDark))
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            if (item.isDir) {
+              Button('打开')
+                .fontSize(12)
+                .height(30)
+                .backgroundColor(AppTheme.chipBg(this.isDark))
+                .fontColor(AppTheme.textPrimary(this.isDark))
+                .borderRadius(8)
+                .onClick(() => {
+                  this.openDir(item);
+                })
+            } else {
+              Button('下载')
+                .fontSize(12)
+                .height(30)
+                .backgroundColor($r('app.color.brand_primary'))
+                .borderRadius(8)
+                .onClick(() => {
+                  this.downloadShareFile(item);
+                })
+            }
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+
+          if (index < this.files.length - 1) {
+            Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 68 })
+          }
+        }
+        .width('100%')
+      }, (item: ShareFile) => item.fid)
+    }
+    .width('100%')
+    .backgroundColor(AppTheme.cardBg(this.isDark))
+    .borderRadius(18)
+    .clip(true)
+  }
+
+  private fileIcon(name: string): string {
+    const dot = name.lastIndexOf('.');
+    const ext = dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';
+    if ('jpg|jpeg|png|gif|webp|bmp'.indexOf(ext) >= 0) {
+      return '🖼';
+    }
+    if ('mp4|mkv|avi|mov|flv|wmv|webm'.indexOf(ext) >= 0) {
+      return '🎬';
+    }
+    if ('mp3|flac|wav|aac|ogg|m4a'.indexOf(ext) >= 0) {
+      return '🎵';
+    }
+    if ('zip|rar|7z|tar|gz'.indexOf(ext) >= 0) {
+      return '🗜';
+    }
+    if ('apk|hap|exe|msi'.indexOf(ext) >= 0) {
+      return '📦';
+    }
+    return '📄';
+  }
+
+  @Builder
+  videoCard() {
+    Column({ space: 12 }) {
+      Row({ space: 12 }) {
+        if (this.video !== null && this.video.cover.length > 0) {
+          Image(this.video.cover)
+            .width(88)
+            .height(66)
+            .borderRadius(12)
+            .objectFit(ImageFit.Cover)
+            .backgroundColor(AppTheme.chipBg(this.isDark))
+        }
+        Column({ space: 4 }) {
+          Text(this.video === null ? '' : this.video.title)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(AppTheme.textPrimary(this.isDark))
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.video === null ? '' : this.video.author)
+            .fontSize(12)
+            .fontColor(AppTheme.textSecondary(this.isDark))
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+      }
+      .width('100%')
+
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
+
+      if (this.video !== null) {
+        ForEach(this.video.medias, (media: VideoMedia) => {
+          Row({ space: 10 }) {
+            Text(media.kind === 'audio' ? '🎵' : '🎬')
+              .fontSize(16)
+            Text(media.kind === 'audio' ? '音频轨' : '视频')
+              .fontSize(13)
+              .fontColor(AppTheme.textPrimary(this.isDark))
+              .layoutWeight(1)
+            Button('下载')
+              .fontSize(12)
+              .height(30)
+              .backgroundColor($r('app.color.brand_primary'))
+              .borderRadius(8)
+              .onClick(() => {
+                this.downloadMedia(media);
+              })
+          }
+          .width('100%')
+        }, (media: VideoMedia, index: number) => `${index}_${media.kind}`)
+
+        ForEach(this.video.images, (media: VideoMedia, index: number) => {
+          Row({ space: 10 }) {
+            Text('🖼')
+              .fontSize(16)
+            Text(`图 ${index + 1}`)
+              .fontSize(13)
+              .fontColor(AppTheme.textPrimary(this.isDark))
+              .layoutWeight(1)
+            Button('下载')
+              .fontSize(12)
+              .height(30)
+              .backgroundColor(AppTheme.chipBg(this.isDark))
+              .fontColor(AppTheme.textPrimary(this.isDark))
+              .borderRadius(8)
+              .onClick(() => {
+                this.downloadMedia(media);
+              })
+          }
+          .width('100%')
+        }, (media: VideoMedia, index: number) => `img_${index}`)
+      }
+    }
+    .width('100%')
+    .backgroundColor(AppTheme.cardBg(this.isDark))
+    .borderRadius(18)
+    .padding(16)
+  }
+
+  @Builder
+  platformGrid() {
+    Column({ space: 10 }) {
+      Text('支持的平台')
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(AppTheme.textSecondary(this.isDark))
+        .width('100%')
+        .padding({ left: 4 })
+      Flex({ wrap: FlexWrap.Wrap }) {
+        ForEach(PlatformRegistry.allPlatforms(), (p: SharePlatform) => {
+          Row({ space: 6 }) {
+            Image(platformLogo(p))
+              .width(16)
+              .height(16)
+              .borderRadius(4)
+            Text(platformDisplayName(p))
+              .fontSize(11)
+              .fontColor(AppTheme.textPrimary(this.isDark))
+          }
+          .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+          .margin({ right: 6, bottom: 6 })
+          .backgroundColor(AppTheme.cardBg(this.isDark))
+          .borderRadius(20)
+        }, (p: SharePlatform) => p)
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .margin({ top: 2 })
+  }
+
+  private bottomPad(): number {
+    return 58 + this.navBarH + 34;
+  }
+
+  private currentPath(): string {
+    if (this.detail === null) {
+      return '';
+    }
+    let path = this.detail.title;
+    for (let i = 0; i < this.dirStack.length; i++) {
+      path += ` / ${this.dirStack[i].name}`;
+    }
+    return path;
+  }
+
+  private toast(msg: string): void {
+    promptAction.showToast({ message: msg });
+  }
+
+  private reset(): void {
+    this.input = '';
+    this.recognized = '';
+    this.parsed = null;
+    this.detail = null;
+    this.files = [];
+    this.dirStack = [];
+    this.video = null;
+    this.statusText = '';
+    this.statusIsError = false;
+    this.needLogin = false;
+  }
+
+  private detect(text: string): void {
+    const p = ShareLinkParser.parse(text);
+    if (p === null) {
+      this.recognized = '';
+      this.parsed = null;
+      return;
+    }
+    this.parsed = p;
+    const pwd = p.pwd.length > 0 ? `，提取码 ${p.pwd}` : '';
+    this.recognized = `已识别：${platformDisplayName(p.platform)}${pwd}`;
+  }
+
+  private async pasteFromClipboard(): Promise<void> {
+    try {
+      const board = pasteboard.getSystemPasteboard();
+      const data = await board.getData();
+      const text = data.getPrimaryText();
+      if (text === undefined || text.length === 0) {
+        this.toast('剪贴板里没有文本');
+        return;
+      }
+      this.input = text;
+      this.detect(text);
+    } catch (e) {
+      const err = e as Error;
+      Log.err('读取剪贴板失败', err);
+      this.toast('读取剪贴板失败');
+    }
+  }
+
+  private async autoDetectClipboard(): Promise<void> {
+    if (!SettingsStore.get().clipboardDetect) {
+      return;
+    }
+    try {
+      const board = pasteboard.getSystemPasteboard();
+      const data = await board.getData();
+      const text = data.getPrimaryText();
+      if (text === undefined || text.length === 0) {
+        return;
+      }
+      const p = ShareLinkParser.parse(text);
+      if (p === null) {
+        return;
+      }
+      this.input = text;
+      this.detect(text);
+      this.toast(`已从剪贴板识别到${platformDisplayName(p.platform)}链接`);
+    } catch (e) {
+    }
+  }
+
+  private async doParse(): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    this.statusText = '';
+    this.statusIsError = false;
+    this.detail = null;
+    this.files = [];
+    this.dirStack = [];
+    this.video = null;
+    this.needLogin = false;
+    try {
+      const share = ShareLinkParser.parse(this.input);
+      if (share !== null) {
+        await this.openShare(share);
+        return;
+      }
+      const parser = VideoRegistry.parserFor(this.input);
+      if (parser === null) {
+        this.statusText = '这条链接还不在支持范围内';
+        this.statusIsError = true;
+        return;
+      }
+      this.statusText = '正在解析视频…';
+      const cookie = SettingsStore.get().getVideoCookie(parser.platform());
+      const result = await parser.parse(this.input, cookie);
+      this.video = result;
+      if (result.medias.length + result.images.length === 0) {
+        this.statusText = '没有解析到可下载的媒体';
+        this.statusIsError = true;
+      } else {
+        this.statusText = '';
+      }
+    } catch (e) {
+      const err = e as Error;
+      Log.err('解析失败', err);
+      this.statusText = err.message;
+      this.statusIsError = true;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async openShare(share: ParsedShare): Promise<void> {
+    const api = PlatformRegistry.apiFor(share.platform);
+    if (api === null) {
+      this.statusText = `${platformDisplayName(share.platform)}暂未支持直接解析`;
+      this.statusIsError = true;
+      return;
+    }
+    const cookie = SettingsStore.get().getCookie(share.platform);
+    this.statusText = `正在打开${platformDisplayName(share.platform)}分享…`;
+    try {
+      const detail = await api.resolveShare(share.effectiveShareId(), share.pwd, cookie);
+      this.detail = detail;
+      this.files = detail.files;
+      if (detail.files.length === 0) {
+        this.statusText = '分享里没有文件';
+        this.statusIsError = true;
+      } else {
+        this.statusText = '';
+      }
+      this.needLogin = false;
+    } catch (e) {
+      const err = e as Error;
+      const msg = err.message;
+      if (msg.indexOf('登录') >= 0) {
+        this.loginPlatform = share.platform;
+        this.needLogin = true;
+      }
+      this.statusText = msg;
+      this.statusIsError = true;
+    }
+  }
+
+  private async openDir(item: ShareFile): Promise<void> {
+    if (this.detail === null || this.busy) {
+      return;
+    }
+    const api = PlatformRegistry.apiFor(this.detail.platform);
+    if (api === null) {
+      return;
+    }
+    this.busy = true;
+    this.statusText = '正在读取目录…';
+    this.statusIsError = false;
+    try {
+      const cookie = SettingsStore.get().getCookie(this.detail.platform);
+      const children = await api.listDir(this.detail.shareId, this.detail.pwdId, item.fid, cookie);
+      this.dirStack.push(new DirRef(item.fid, item.name));
+      this.files = children;
+      this.statusText = '';
+    } catch (e) {
+      const err = e as Error;
+      this.statusText = err.message;
+      this.statusIsError = true;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async goBackDir(): Promise<void> {
+    if (this.detail === null || this.busy || this.dirStack.length === 0) {
+      return;
+    }
+    this.busy = true;
+    try {
+      this.dirStack.pop();
+      const parentId = this.dirStack.length === 0 ? '' : this.dirStack[this.dirStack.length - 1].id;
+      const api = PlatformRegistry.apiFor(this.detail.platform);
+      if (api !== null) {
+        const cookie = SettingsStore.get().getCookie(this.detail.platform);
+        this.files = await api.listDir(this.detail.shareId, this.detail.pwdId, parentId, cookie);
+      }
+    } catch (e) {
+      const err = e as Error;
+      this.statusText = err.message;
+      this.statusIsError = true;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async downloadShareFile(item: ShareFile): Promise<void> {
+    if (this.detail === null || this.busy) {
+      return;
+    }
+    const api = PlatformRegistry.apiFor(this.detail.platform);
+    if (api === null) {
+      return;
+    }
+    this.busy = true;
+    this.statusText = `正在获取 ${item.name} 的下载直链…`;
+    this.statusIsError = false;
+    try {
+      const cookie = SettingsStore.get().getCookie(this.detail.platform);
+      const entry = await api.getDownloadUrl(this.detail.shareId, this.detail.pwdId, item.fid, cookie);
+      this.enqueue(entry, item.name);
+      this.statusText = '';
+    } catch (e) {
+      const err = e as Error;
+      this.statusText = err.message;
+      this.statusIsError = true;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private downloadMedia(media: VideoMedia): void {
+    const entry = new DownloadEntry();
+    entry.name = this.video === null ? 'video' : this.video.title;
+    entry.url = media.url;
+    entry.headers = media.headers;
+    entry.size = media.size;
+    this.enqueue(entry, `${entry.name}_${media.kind}`);
+  }
+
+  private enqueue(entry: DownloadEntry, fileName: string): void {
+    const engine = DownloadEngine.get();
+    const task = engine.create(entry, fileName);
+    engine.start(task.id);
+    this.toast('已加入下载队列');
+  }
+}

@@ -1,0 +1,663 @@
+/*
+ * YunX (云析) 鸿蒙版 - 分片下载引擎
+ * Copyright (C) 2026 CYQawa  (AGPL-3.0)
+ *
+ * 对齐 Android 端 ChunkDownloader / DownloadManager 的核心语义：
+ * - 任务保存「固定分片规划」（chunk 起止 + 已完成字节），重进应用可断点续传；
+ * - Range 分片并发，并发数由设置页控制（1~32）；
+ * - 每个分片独立请求、独立写盘偏移，失败按退避重试有限次；
+ * - 不支持 Range 的服务器退化为单流顺序下载（无续传能力）。
+ *
+ * 与 Android 端的差异（鸿蒙平台限制）：
+ * - 写入应用沙箱 filesDir/Download，导出到公共目录走系统文件选择器（见 DownloadPathPolicy）；
+ * - 没有 gopeed 内核与磁力链，BT/磁力在本版本不支持。
+ */
+
+import { http } from '@kit.NetworkKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { Log } from '../common/Log';
+import { SettingsStore } from '../common/SettingsStore';
+import { DownloadEntry } from '../model/ShareModels';
+
+export enum TaskStatus {
+  QUEUED = 'queued',
+  DOWNLOADING = 'downloading',
+  PAUSED = 'paused',
+  DONE = 'done',
+  FAILED = 'failed'
+}
+
+/** 单个分片的规划与进度 */
+export class ChunkState {
+  index: number = 0;
+  start: number = 0;
+  end: number = 0;
+  done: number = 0;
+
+  length(): number {
+    return this.end - this.start + 1;
+  }
+
+  finished(): boolean {
+    return this.done >= this.length();
+  }
+}
+
+/** 一条下载任务 */
+export class DownloadTask {
+  id: string = '';
+  name: string = '';
+  url: string = '';
+  headers: Record<string, string> = {};
+  savePath: string = '';
+  totalSize: number = -1;
+  chunkSize: number = 0;
+  chunks: ChunkState[] = [];
+  status: TaskStatus = TaskStatus.QUEUED;
+  error: string = '';
+  createdAt: number = 0;
+  /** 分片是否支持 Range：false 时只有 0 号分片，续传不可用 */
+  rangeSupported: boolean = true;
+  /** 已写入字节（各分片 done 之和） */
+  downloaded: number = 0;
+
+  recalc(): void {
+    let sum = 0;
+    for (let i = 0; i < this.chunks.length; i++) {
+      sum += this.chunks[i].done;
+    }
+    this.downloaded = sum;
+  }
+
+  progress(): number {
+    if (this.totalSize <= 0) {
+      return 0;
+    }
+    return Math.min(100, Math.round(this.downloaded * 1000 / this.totalSize) / 10);
+  }
+
+  speedText(): string {
+    if (this.status !== TaskStatus.DOWNLOADING) {
+      return '';
+    }
+    return DownloadEngine.formatSize(this.downloaded);
+  }
+}
+
+/** 引擎内部的可变运行时状态（不持久化） */
+class RuntimeState {
+  /** 每个分片的取消标记 */
+  aborted: boolean = false;
+  /** 正在跑的分片数 */
+  inflight: number = 0;
+  /** 上次落盘时间（节流持久化） */
+  lastPersist: number = 0;
+  /** 起始下载量，用于算速度 */
+  baseBytes: number = 0;
+  startTime: number = 0;
+  lastTickBytes: number = 0;
+  lastTickTime: number = 0;
+  speed: number = 0;
+}
+
+const TASKS_KEY = 'download_tasks';
+const MAX_RETRY = 4;
+const FLUSH_INTERVAL_MS = 800;
+/** 服务器忽略 Range 的内部错误前缀，由 start() 捕获后回退单流下载 */
+const RANGE_UNSUPPORTED = 'RANGE_UNSUPPORTED:';
+/** HLS 流：本版本没有 HlsDownloader，明确报错而不是把播放列表当文件存下来 */
+const HLS_UNSUPPORTED = '这条链接是 HLS（.m3u8）媒体流，鸿蒙版暂未移植 HlsDownloader';
+
+export class DownloadEngine {
+  private static instance: DownloadEngine | null = null;
+  tasks: DownloadTask[] = [];
+  private runtime: Map<string, RuntimeState> = new Map<string, RuntimeState>();
+  private loaded: boolean = false;
+
+  static get(): DownloadEngine {
+    if (DownloadEngine.instance === null) {
+      DownloadEngine.instance = new DownloadEngine();
+    }
+    return DownloadEngine.instance;
+  }
+
+  /** 读取持久化的任务表（应用启动时调用一次） */
+  load(): void {
+    if (this.loaded) {
+      return;
+    }
+    this.loaded = true;
+    const raw = SettingsStore.get().getString(TASKS_KEY, '');
+    if (raw.length === 0) {
+      return;
+    }
+    try {
+      const list = JSON.parse(raw) as DownloadTask[];
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        // 上次没跑完的任务统一置为暂停，由用户决定是否继续
+        if (t.status === TaskStatus.DOWNLOADING || t.status === TaskStatus.QUEUED) {
+          t.status = TaskStatus.PAUSED;
+        }
+        t.recalc();
+        this.tasks.push(t);
+      }
+      Log.info(`已恢复 ${this.tasks.length} 条下载任务`);
+    } catch (e) {
+      Log.error('恢复下载任务失败');
+    }
+  }
+
+  persist(): void {
+    try {
+      SettingsStore.get().putString(TASKS_KEY, JSON.stringify(this.tasks));
+    } catch (e) {
+      Log.error('持久化下载任务失败');
+    }
+  }
+
+  private touch(): void {
+    const tick = (AppStorage.get<number>('downloadTick') ?? 0) + 1;
+    AppStorage.setOrCreate('downloadTick', tick);
+  }
+
+  find(id: string): DownloadTask | null {
+    for (let i = 0; i < this.tasks.length; i++) {
+      if (this.tasks[i].id === id) {
+        return this.tasks[i];
+      }
+    }
+    return null;
+  }
+
+  private rt(id: string): RuntimeState {
+    let r = this.runtime.get(id);
+    if (r === undefined) {
+      r = new RuntimeState();
+      this.runtime.set(id, r);
+    }
+    return r;
+  }
+
+  /** 新建任务（不自动开始） */
+  create(entry: DownloadEntry, fileName: string): DownloadTask {
+    const settings = SettingsStore.get();
+    const task = new DownloadTask();
+    task.id = `t${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+    task.name = fileName.length > 0 ? fileName : entry.name;
+    task.url = entry.url;
+    task.headers = entry.headers;
+    task.totalSize = entry.size;
+    task.chunkSize = settings.chunkSize;
+    task.status = TaskStatus.QUEUED;
+    task.createdAt = Date.now();
+    task.savePath = `${settings.saveDir}/${DownloadEngine.safeName(task.name)}`;
+    const chunk = new ChunkState();
+    chunk.index = 0;
+    chunk.start = 0;
+    chunk.end = entry.size > 0 ? entry.size - 1 : 0;
+    task.chunks = [chunk];
+    this.tasks.unshift(task);
+    this.persist();
+    this.touch();
+    return task;
+  }
+
+  /**
+   * 开始 / 继续下载。内部先探测大小与 Range 支持，再按并发爬取分片。
+   */
+  async start(id: string): Promise<void> {
+    const task = this.find(id);
+    if (task === null) {
+      return;
+    }
+    if (task.status === TaskStatus.DOWNLOADING || task.status === TaskStatus.DONE) {
+      return;
+    }
+    const rt = this.rt(id);
+    rt.aborted = false;
+    rt.startTime = Date.now();
+    rt.baseBytes = task.downloaded;
+    rt.lastTickBytes = task.downloaded;
+    rt.lastTickTime = Date.now();
+    task.error = '';
+    task.status = TaskStatus.DOWNLOADING;
+    this.touch();
+
+    try {
+      await this.ensureDir();
+      if (task.totalSize <= 0 || task.chunks.length <= 1) {
+        await this.probe(task);
+        this.plan(task);
+        this.persist();
+      }
+      // 不支持 Range 时无法从中间续传：整段重下，避免把整份内容写到偏移位置造成文件损坏
+      if (!task.rangeSupported) {
+        for (let i = 0; i < task.chunks.length; i++) {
+          task.chunks[i].done = 0;
+        }
+        task.recalc();
+      }
+      await this.runChunks(task, rt);
+      if (rt.aborted) {
+        task.status = TaskStatus.PAUSED;
+      } else {
+        task.recalc();
+        if (task.totalSize > 0 && task.downloaded < task.totalSize) {
+          task.status = TaskStatus.FAILED;
+          task.error = task.error.length > 0 ? task.error : '下载未完成，请重试';
+        } else {
+          task.status = TaskStatus.DONE;
+        }
+      }
+    } catch (e) {
+      const err = e as Error;
+      if (err.message.indexOf(RANGE_UNSUPPORTED) === 0 && !rt.aborted) {
+        // 服务器忽略了 Range：退回单流顺序下载，从头覆盖写，避免偏移写坏文件
+        Log.warn(`任务 ${task.name} 的服务器不支持分片，回退单流下载`);
+        task.rangeSupported = false;
+        this.plan(task);
+        for (let i = 0; i < task.chunks.length; i++) {
+          task.chunks[i].done = 0;
+        }
+        task.recalc();
+        task.error = '';
+        try {
+          await this.runChunks(task, rt);
+          task.recalc();
+          task.status = rt.aborted ? TaskStatus.PAUSED : TaskStatus.DONE;
+        } catch (inner) {
+          const err2 = inner as Error;
+          task.status = TaskStatus.FAILED;
+          task.error = err2.message;
+        }
+      } else {
+        task.status = TaskStatus.FAILED;
+        task.error = err.message;
+        Log.err(`下载任务 ${task.name} 失败`, err);
+      }
+    } finally {
+      task.recalc();
+      this.persist();
+      this.touch();
+    }
+  }
+
+  pause(id: string): void {
+    const rt = this.rt(id);
+    rt.aborted = true;
+    const task = this.find(id);
+    if (task !== null && task.status === TaskStatus.DOWNLOADING) {
+      task.status = TaskStatus.PAUSED;
+      this.persist();
+      this.touch();
+    }
+  }
+
+  remove(id: string, deleteFile: boolean): void {
+    const rt = this.rt(id);
+    rt.aborted = true;
+    const idx = this.tasks.findIndex((t) => t.id === id);
+    if (idx < 0) {
+      return;
+    }
+    const task = this.tasks[idx];
+    if (deleteFile && task.savePath.length > 0) {
+      try {
+        if (fs.accessSync(task.savePath)) {
+          fs.unlinkSync(task.savePath);
+        }
+      } catch (e) {
+        Log.warn(`删除文件失败：${task.savePath}`);
+      }
+    }
+    this.tasks.splice(idx, 1);
+    this.runtime.delete(id);
+    this.persist();
+    this.touch();
+  }
+
+  pauseAll(): void {
+    for (let i = 0; i < this.tasks.length; i++) {
+      if (this.tasks[i].status === TaskStatus.DOWNLOADING) {
+        this.pause(this.tasks[i].id);
+      }
+    }
+  }
+
+  downloadedCount(): number {
+    return this.tasks.filter((t) => t.status === TaskStatus.DONE).length;
+  }
+
+  private async ensureDir(): Promise<void> {
+    const dir = SettingsStore.get().saveDir;
+    if (dir.length === 0) {
+      return;
+    }
+    try {
+      if (!fs.accessSync(dir)) {
+        fs.mkdirSync(dir, true);
+      }
+    } catch (e) {
+      Log.warn(`创建下载目录失败：${dir}`);
+    }
+  }
+
+  /**
+   * 探测文件大小与 Range 支持。
+   * 只用 HEAD：带 Range 的 GET 在服务器忽略 Range 时会把整个文件读进内存，
+   * 分片阶段的 200 响应会被识别为「不支持分片」并自动回退单流，因此这里不必冒险。
+   */
+  private async probe(task: DownloadTask): Promise<void> {
+    const headers: Record<string, string> = {};
+    const keys = Object.keys(task.headers);
+    for (let i = 0; i < keys.length; i++) {
+      headers[keys[i]] = task.headers[keys[i]];
+    }
+    const request = http.createHttp();
+    try {
+      const res = await request.request(task.url, {
+        method: http.RequestMethod.HEAD,
+        header: headers,
+        connectTimeout: 15000,
+        readTimeout: 20000,
+        usingCache: false
+      });
+      const hdr = HttpClientHeaders.of(res.header);
+      const ctype = hdr.get('content-type');
+      if (ctype.indexOf('mpegurl') >= 0 || task.url.indexOf('.m3u8') >= 0) {
+        throw new Error(HLS_UNSUPPORTED);
+      }
+      const len = hdr.get('content-length');
+      if (res.responseCode >= 200 && res.responseCode < 400 && len.length > 0) {
+        const total = Number.parseInt(len, 10);
+        if (!Number.isNaN(total) && total > 0) {
+          task.totalSize = total;
+        }
+      }
+      const ranges = hdr.get('accept-ranges');
+      task.rangeSupported = ranges.toLowerCase().indexOf('bytes') >= 0 || hdr.get('content-range').length > 0;
+      if (task.totalSize > 0 && ranges.length === 0) {
+        // 不少对象存储不在 HEAD 里声明 accept-ranges，先按支持处理，分片阶段会自愈
+        task.rangeSupported = true;
+      }
+    } catch (e) {
+      const err = e as Error;
+      if (err.message === HLS_UNSUPPORTED) {
+        throw new Error(HLS_UNSUPPORTED);
+      }
+      const be = e as BusinessError;
+      Log.warn(`探测失败，按顺序下载处理：${be.message}`);
+      task.rangeSupported = false;
+    } finally {
+      request.destroy();
+    }
+  }
+
+  /** 固定分片规划：把 [0, totalSize) 切成 chunkSize 大小的分片 */
+  private plan(task: DownloadTask): void {
+    if (task.totalSize <= 0) {
+      const only = new ChunkState();
+      only.index = 0;
+      only.start = 0;
+      only.end = 0;
+      task.chunks = [only];
+      task.chunkSize = 0;
+      return;
+    }
+    if (!task.rangeSupported) {
+      const single = new ChunkState();
+      single.index = 0;
+      single.start = 0;
+      single.end = task.totalSize - 1;
+      single.done = 0;
+      task.chunks = [single];
+      task.chunkSize = 0;
+      return;
+    }
+    const size = task.chunkSize > 0 ? task.chunkSize : 2 * 1024 * 1024;
+    const chunks: ChunkState[] = [];
+    let start = 0;
+    let index = 0;
+    while (start < task.totalSize) {
+      const end = Math.min(start + size - 1, task.totalSize - 1);
+      const c = new ChunkState();
+      c.index = index;
+      c.start = start;
+      c.end = end;
+      c.done = 0;
+      chunks.push(c);
+      index++;
+      start = end + 1;
+    }
+    task.chunks = chunks;
+  }
+
+  /** 按并发上限把分片跑完 */
+  private async runChunks(task: DownloadTask, rt: RuntimeState): Promise<void> {
+    const limit = Math.max(1, Math.min(32, SettingsStore.get().concurrency));
+    let cursor = 0;
+    const workers: Promise<void>[] = [];
+    for (let w = 0; w < limit; w++) {
+      workers.push(this.worker(task, rt, () => {
+        while (cursor < task.chunks.length && task.chunks[cursor].finished()) {
+          cursor++;
+        }
+        if (cursor >= task.chunks.length) {
+          return null;
+        }
+        const c = task.chunks[cursor];
+        cursor++;
+        return c;
+      }));
+    }
+    await Promise.all(workers);
+  }
+
+  private async worker(task: DownloadTask, rt: RuntimeState,
+    next: () => ChunkState | null): Promise<void> {
+    while (!rt.aborted) {
+      const chunk = next();
+      if (chunk === null) {
+        return;
+      }
+      if (chunk.finished()) {
+        continue;
+      }
+      await this.fetchChunk(task, rt, chunk);
+    }
+  }
+
+  /** 取一个分片并写入文件 */
+  private async fetchChunk(task: DownloadTask, rt: RuntimeState, chunk: ChunkState): Promise<void> {
+    let attempt = 0;
+    while (attempt <= MAX_RETRY && !rt.aborted) {
+      let file: fs.File | null = null;
+      let request: http.HttpRequest | null = null;
+      try {
+        const from = chunk.start + chunk.done;
+        const to = chunk.end;
+        if (from > to) {
+          return;
+        }
+        const headers: Record<string, string> = {};
+        const keys = Object.keys(task.headers);
+        for (let i = 0; i < keys.length; i++) {
+          headers[keys[i]] = task.headers[keys[i]];
+        }
+        if (task.rangeSupported) {
+          headers['Range'] = `bytes=${from}-${to}`;
+        }
+        request = http.createHttp();
+        let position = from;
+        let writeError: string = '';
+
+        request.on('dataReceive', (data: ArrayBuffer) => {
+          if (rt.aborted || writeError.length > 0) {
+            return;
+          }
+          try {
+            if (file === null) {
+              file = fs.openSync(task.savePath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
+            }
+            fs.writeSync(file.fd, data, { offset: position, length: data.byteLength });
+            position += data.byteLength;
+            chunk.done = Math.min(chunk.length(), position - chunk.start);
+            task.recalc();
+            const now = Date.now();
+            if (now - rt.lastPersist > FLUSH_INTERVAL_MS) {
+              rt.lastPersist = now;
+              this.persist();
+              this.updateSpeed(task, rt);
+              this.touch();
+            }
+          } catch (e) {
+            const err = e as Error;
+            writeError = `写盘失败：${err.message}`;
+          }
+        });
+
+        const code = await request.requestInStream(task.url, {
+          method: http.RequestMethod.GET,
+          header: headers,
+          connectTimeout: 20000,
+          readTimeout: 60000,
+          usingCache: false,
+          expectDataType: http.HttpDataType.ARRAY_BUFFER
+        });
+
+        if (writeError.length > 0) {
+          throw new Error(writeError);
+        }
+        if (task.rangeSupported && code === 200 && from > 0) {
+          throw new Error(`${RANGE_UNSUPPORTED}服务器返回整包内容（HTTP 200）`);
+        }
+        if (task.rangeSupported && code !== 206 && code !== 200) {
+          throw new Error(`分片请求失败：HTTP ${code}`);
+        }
+        if (!task.rangeSupported && code !== 200 && code !== 206) {
+          throw new Error(`下载请求失败：HTTP ${code}`);
+        }
+        chunk.done = chunk.length();
+        task.recalc();
+        return;
+      } catch (e) {
+        const err = e as Error;
+        if (err.message.indexOf(RANGE_UNSUPPORTED) === 0) {
+          // 交给 start() 统一回退，不在这里重试
+          throw new Error(err.message);
+        }
+        attempt++;
+        Log.warn(`分片 ${chunk.index} 第 ${attempt} 次失败：${err.message}`);
+        if (attempt > MAX_RETRY) {
+          task.error = err.message;
+          throw new Error(err.message);
+        }
+        await DownloadEngine.sleep(500 * attempt);
+      } finally {
+        if (request !== null) {
+          request.off('dataReceive');
+          request.destroy();
+        }
+        if (file !== null) {
+          try {
+            fs.closeSync(file);
+          } catch (e) {
+            // 忽略关闭失败
+          }
+        }      }
+    }
+  }
+
+  private updateSpeed(task: DownloadTask, rt: RuntimeState): void {
+    const now = Date.now();
+    const deltaBytes = task.downloaded - rt.lastTickBytes;
+    const deltaMs = now - rt.lastTickTime;
+    if (deltaMs > 200) {
+      rt.speed = Math.round(deltaBytes * 1000 / deltaMs);
+      rt.lastTickBytes = task.downloaded;
+      rt.lastTickTime = now;
+    }
+  }
+
+  speedOf(id: string): number {
+    const r = this.runtime.get(id);
+    return r === undefined ? 0 : r.speed;
+  }
+
+  private static sleep(ms: number): Promise<void> {
+    return new Promise<void>((resolve: () => void) => {
+      setTimeout(() => resolve(), ms);
+    });
+  }
+
+  static formatSize(bytes: number): string {
+    if (bytes < 0) {
+      return '未知大小';
+    }
+    if (bytes < 1024) {
+      return `${bytes} B`;
+    }
+    const kb = bytes / 1024;
+    if (kb < 1024) {
+      return `${kb.toFixed(1)} KB`;
+    }
+    const mb = kb / 1024;
+    if (mb < 1024) {
+      return `${mb.toFixed(1)} MB`;
+    }
+    return `${(mb / 1024).toFixed(2)} GB`;
+  }
+
+  static formatSpeed(bytesPerSec: number): string {
+    if (bytesPerSec <= 0) {
+      return '';
+    }
+    return `${DownloadEngine.formatSize(bytesPerSec)}/s`;
+  }
+
+  /** 文件名净化：去掉路径分隔符和系统保留字符 */
+  static safeName(name: string): string {
+    let out = '';
+    const bad = '\\/:*?"<>|\r\n\t';
+    for (let i = 0; i < name.length; i++) {
+      const ch = name.charAt(i);
+      out += bad.indexOf(ch) >= 0 ? '_' : ch;
+    }
+    out = out.trim();
+    if (out.length === 0) {
+      out = `download_${Date.now()}`;
+    }
+    if (out.length > 120) {
+      out = out.substring(0, 120);
+    }
+    return out;
+  }
+}
+
+/** 响应头小工具 */
+class HttpClientHeaders {
+  private map: Map<string, string> = new Map<string, string>();
+
+  static of(header: Object | undefined): HttpClientHeaders {
+    const h = new HttpClientHeaders();
+    if (header === undefined || header === null) {
+      return h;
+    }
+    const src = header as Record<string, Object>;
+    const keys = Object.keys(src);
+    for (let i = 0; i < keys.length; i++) {
+      const v = src[keys[i]];
+      if (typeof v === 'string') {
+        h.map.set(keys[i].toLowerCase(), v as string);
+      }
+    }
+    return h;
+  }
+
+  get(name: string): string {
+    const v = this.map.get(name.toLowerCase());
+    return v === undefined ? '' : v;
+  }
+}

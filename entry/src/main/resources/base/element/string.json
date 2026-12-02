@@ -1,0 +1,32 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "云析 YunX 入口模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "云析 · 网盘与视频链接解析下载"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "云析"
+    },
+    {
+      "name": "permission_internet_reason",
+      "value": "访问网盘与视频平台接口，解析并下载文件"
+    },
+    {
+      "name": "permission_network_info_reason",
+      "value": "下载前检查网络状态，提示流量与断网"
+    },
+    {
+      "name": "permission_background_reason",
+      "value": "后台继续下载任务"
+    },
+    {
+      "name": "app_name",
+      "value": "云析"
+    }
+  ]
+}

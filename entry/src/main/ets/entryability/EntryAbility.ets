@@ -1,0 +1,77 @@
+import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { window } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { Log } from '../common/Log';
+import { SettingsStore } from '../common/SettingsStore';
+import { HttpClient } from '../network/HttpClient';
+import { DownloadEngine } from '../download/DownloadEngine';
+import { applySystemBars, measureAvoidAreas, setDarkMode } from '../common/SystemBar';
+
+export default class EntryAbility extends UIAbility {
+  // 主窗口句柄：退后台瞬间需要同步改系统栏，getLastWindow 是异步的，创建阶段就缓存引用
+  private mainWindow: window.Window | null = null;
+
+  onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
+    Log.init(this.context);
+    // 设置与下载任务表只依赖应用私有沙箱，启动时一次性装载
+    SettingsStore.get().init(this.context);
+    HttpClient.setProxy(SettingsStore.get().proxyHost, SettingsStore.get().proxyPort);
+    DownloadEngine.get().load();
+    Log.info('EntryAbility onCreate');
+  }
+
+  onWindowStageCreate(windowStage: window.WindowStage): void {
+    const isDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    setDarkMode(isDark);
+    // 优先同步拿到主窗口：窗口底色必须在 loadContent 之前就设为不透明
+    try {
+      const win = windowStage.getMainWindowSync();
+      if (win) {
+        this.mainWindow = win;
+        applySystemBars(win, isDark);
+      }
+    } catch (e) {
+      windowStage.getMainWindow().then((win: window.Window) => {
+        this.mainWindow = win;
+        applySystemBars(win, isDark);
+      }).catch(() => {
+      });
+    }
+    measureAvoidAreas(this.context);
+
+    windowStage.loadContent('pages/Index', (err) => {
+      if (err.code) {
+        hilog.error(0x0000, 'YunX', 'loadContent failed: %{public}s', JSON.stringify(err));
+        return;
+      }
+      if (this.mainWindow) {
+        applySystemBars(this.mainWindow, isDark);
+      }
+    });
+  }
+
+  onDestroy(): void {
+    Log.info('EntryAbility onDestroy');
+  }
+
+  onWindowStageDestroy(): void {
+    Log.info('EntryAbility onWindowStageDestroy');
+  }
+
+  onForeground(): void {
+    // 回前台时重设系统栏，避免被系统沿用其它应用的配色
+    const isDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    setDarkMode(isDark);
+    try {
+      window.getLastWindow(this.context).then((win: window.Window) => {
+        applySystemBars(win, isDark);
+      }).catch(() => {
+      });
+    } catch (e) {
+    }
+  }
+
+  onBackground(): void {
+  }
+}

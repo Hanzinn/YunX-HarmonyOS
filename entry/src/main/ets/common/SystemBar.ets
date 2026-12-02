@@ -1,0 +1,183 @@
+/*
+ * YunX (云析) 鸿蒙版 - 系统栏管理
+ * Copyright (C) 2026 CYQawa  (AGPL-3.0)
+ *
+ * 对齐 PrefaceAuto 的处理：
+ * - 状态栏 / 导航条恒为全透明，颜色由页面自己的渐变提供；
+ * - 窗口底色在 setWindowLayoutFullScreen 之前先设为不透明，避免转场首帧露桌面；
+ * - 用 getWindowAvoidArea 实测状态栏与手势小横条高度（vp），页面里用
+ *   Blank().height(...) 或 padding 主动避让；
+ * - 页面根容器 expandSafeArea([SYSTEM],[TOP,BOTTOM]) 铺满到系统栏下。
+ */
+
+import { window } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { display } from '@kit.ArkUI';
+import { Log } from './Log';
+
+/** 状态栏 / 小横条避让高度（vp），AppStorage 全局可读 */
+export class SystemBarInfo {
+  /**
+   * 状态栏高度。页面里不要直接调这个（非响应式），
+   * 请用 @StorageProp('sys_status_bar_height') 读，才能在高值变化时重排。
+   */
+  static statusBarHeight(): number {
+    return AppStorage.get<number>('sys_status_bar_height') ?? 32;
+  }
+
+  static navBarHeight(): number {
+    return AppStorage.get<number>('sys_nav_bar_height') ?? 20;
+  }
+}
+
+/** 页面/组件级动态主题色（跟随 @StorageProp('isDarkMode') 调用处自动刷新） */
+export class AppTheme {
+  static pageBg(isDark: boolean): string {
+    return isDark ? '#10131A' : '#F3F5F9';
+  }
+  static cardBg(isDark: boolean): string {
+    return isDark ? '#1B2029' : '#FFFFFF';
+  }
+  static textPrimary(isDark: boolean): string {
+    return isDark ? '#E8EBF0' : '#182233';
+  }
+  static textSecondary(isDark: boolean): string {
+    return isDark ? '#8A93A6' : '#7A8699';
+  }
+  static divider(isDark: boolean): string {
+    return isDark ? '#262C38' : '#EFF1F5';
+  }
+  static chipBg(isDark: boolean): string {
+    return isDark ? '#262C38' : '#F0F4FA';
+  }
+  static chipBgActive(isDark: boolean): string {
+    return isDark ? '#1E3A63' : '#E3EDFD';
+  }
+  static dangerBg(isDark: boolean): string {
+    return isDark ? '#3A1D1D' : '#FEF2F2';
+  }
+  static barBg(isDark: boolean): string {
+    return isDark ? '#F21B2029' : '#FAFFFFFF';
+  }
+  static barBorder(isDark: boolean): string {
+    return isDark ? '#33FFFFFF' : '#0F000000';
+  }
+  static barShadow(isDark: boolean): string {
+    return isDark ? '#73000000' : '#1F1B2A46';
+  }
+  static loginBannerBg(isDark: boolean): string {
+    return isDark ? '#3A2C14' : '#FDF3E3';
+  }
+  static loginBannerText(isDark: boolean): string {
+    return isDark ? '#E8B36A' : '#8A4B00';
+  }
+  static errorBg(isDark: boolean): string {
+    return isDark ? '#3A1D1D' : '#FEF2F2';
+  }
+  static statusDoneBg(isDark: boolean): string {
+    return isDark ? '#17362B' : '#E8F8F2';
+  }
+  static gradientEnd(isDark: boolean): string {
+    return isDark ? '#2B4C7E' : '#7BA8F9';
+  }
+  static headerSubText(): string {
+    return '#C9DBFD';
+  }
+}
+
+/** 初始化系统栏样式：透明 + 内容色跟随深浅 */
+export function applySystemBars(win: window.Window, isDark: boolean): void {
+  try {
+    // ⚠️ 顺序关键：必须先设窗口底色，再开全屏布局。
+    // 反过来全屏布局生效瞬间窗口底色仍是默认透明，转场首帧会露出桌面。
+    win.setWindowBackgroundColor(isDark ? '#0C1019' : '#F3F5F9');
+    win.setWindowLayoutFullScreen(true);
+    win.setWindowSystemBarProperties({
+      statusBarColor: '#00000000',
+      statusBarContentColor: isDark ? '#FFFFFF' : '#000000',
+      navigationBarColor: '#00000000',
+      navigationBarContentColor: isDark ? '#FFFFFF' : '#000000'
+    });
+    Log.info('system bars set, opaque window background');
+  } catch (e) {
+    const err = e as Error;
+    Log.err('setSystemBarProperties 失败', err);
+  }
+}
+
+/** 避让区监听只订阅一次，避免重复注册 */
+let avoidAreaSubscribed: boolean = false;
+
+/**
+ * 读取避让区真实高度（px → vp）并写进 AppStorage，供页面避让。
+ * 可重复调用：每次都刷新数值，但只订阅一次 avoidAreaChange。
+ */
+export function measureAvoidAreas(context: common.UIAbilityContext): void {
+  window.getLastWindow(context).then((win: window.Window) => {
+    try {
+      readAndStore(win);
+      if (avoidAreaSubscribed) {
+        return;
+      }
+      avoidAreaSubscribed = true;
+      win.on('avoidAreaChange', (data) => {
+        if (data.type === window.AvoidAreaType.TYPE_SYSTEM) {
+          storeStatusBar(pxToVp(data.area.topRect.height));
+        } else if (data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) {
+          storeNavBar(pxToVp(data.area.bottomRect.height));
+        }
+      });
+    } catch (e) {
+      // 部分模拟器/平板没有避让区，保持默认值
+    }
+  }).catch(() => {
+  });
+}
+
+function readAndStore(win: window.Window): void {
+  try {
+    const topArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+    if (topArea) {
+      storeStatusBar(pxToVp(topArea.topRect.height));
+    }
+    const botArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+    if (botArea) {
+      storeNavBar(pxToVp(botArea.bottomRect.height));
+    }
+  } catch (e) {
+    // 忽略
+  }
+}
+
+/** 状态栏高度下限 24vp：全屏布局下部分机型回报 0，按 0 排版会把顶栏顶到系统图标底下 */
+function storeStatusBar(vp: number): void {
+  const h = vp > 0 ? Math.max(24, vp) : 32;
+  AppStorage.setOrCreate<number>('sys_status_bar_height', Math.round(h));
+}
+
+function storeNavBar(vp: number): void {
+  const h = vp > 0 ? vp : 20;
+  AppStorage.setOrCreate<number>('sys_nav_bar_height', Math.round(h));
+}
+
+function pxToVp(px: number): number {
+  try {
+    return px2vp(px);
+  } catch (e) {
+    try {
+      const d = display.getDefaultDisplaySync();
+      return px / d.densityPixels;
+    } catch (e2) {
+      return px / 3;
+    }
+  }
+}
+
+/** 全局深浅色状态：AppStorage 里缓存，页面里用 @StorageProp('isDarkMode') 读 */
+export function setDarkMode(isDark: boolean): void {
+  AppStorage.setOrCreate('isDarkMode', isDark);
+}
+
+export function isDarkMode(): boolean {
+  return AppStorage.get<boolean>('isDarkMode') ?? false;
+}
