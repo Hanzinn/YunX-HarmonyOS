@@ -247,8 +247,9 @@ export struct ResolveView {
   @Builder
   loginBanner() {
     Row({ space: 10 }) {
-      Text('🔐')
-        .fontSize(18)
+      SymbolGlyph($r('sys.symbol.lock_fill'))
+        .fontSize(16)
+        .fontColor([$r('app.color.warning')])
       Text('该平台需要登录后才能解析下载')
         .fontSize(13)
         .fontColor(AppTheme.loginBannerText(this.isDark))
@@ -292,17 +293,20 @@ export struct ResolveView {
   @Builder
   fileListCard() {
     Column({ space: 0 }) {
-      Row({ space: 8 }) {
+      Row({ space: 10 }) {
         if (this.dirStack.length > 0) {
-          Button('‹ 返回')
-            .fontSize(12)
-            .height(30)
-            .backgroundColor(AppTheme.chipBg(this.isDark))
-            .fontColor(AppTheme.textPrimary(this.isDark))
-            .borderRadius(8)
-            .onClick(() => {
-              this.goBackDir();
-            })
+          Button() {
+            SymbolGlyph($r('sys.symbol.chevron_left'))
+              .fontSize(14)
+              .fontColor([AppTheme.textPrimary(this.isDark)])
+          }
+          .width(28)
+          .height(28)
+          .backgroundColor(AppTheme.chipBg(this.isDark))
+          .borderRadius(8)
+          .onClick(() => {
+            this.goBackDir();
+          })
         }
         Text(this.currentPath())
           .fontSize(12)
@@ -323,11 +327,18 @@ export struct ResolveView {
         Column({ space: 0 }) {
           Row({ space: 12 }) {
             Column() {
-              Text(item.isDir ? '📁' : this.fileIcon(item.name))
-                .fontSize(20)
+              if (item.isDir) {
+                SymbolGlyph($r('sys.symbol.folder_fill'))
+                  .fontSize(16)
+                  .fontColor([$r('app.color.brand_primary')])
+              } else {
+                SymbolGlyph(this.fileIcon(item.name))
+                  .fontSize(16)
+                  .fontColor([AppTheme.textSecondary(this.isDark)])
+              }
             }
-            .width(40)
-            .height(40)
+            .width(36)
+            .height(36)
             .justifyContent(FlexAlign.Center)
             .backgroundColor(AppTheme.chipBg(this.isDark))
             .borderRadius(10)
@@ -348,7 +359,8 @@ export struct ResolveView {
             if (item.isDir) {
               Button('打开')
                 .fontSize(12)
-                .height(30)
+                .height(28)
+                .padding({ left: 12, right: 12 })
                 .backgroundColor(AppTheme.chipBg(this.isDark))
                 .fontColor(AppTheme.textPrimary(this.isDark))
                 .borderRadius(8)
@@ -358,8 +370,10 @@ export struct ResolveView {
             } else {
               Button('下载')
                 .fontSize(12)
-                .height(30)
+                .height(28)
+                .padding({ left: 14, right: 14 })
                 .backgroundColor($r('app.color.brand_primary'))
+                .fontColor(Color.White)
                 .borderRadius(8)
                 .onClick(() => {
                   this.downloadFile(item);
@@ -382,25 +396,31 @@ export struct ResolveView {
     .clip(true)
   }
 
-  private fileIcon(name: string): string {
+  private fileIcon(name: string): Resource {
     const dot = name.lastIndexOf('.');
     const ext = dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';
-    if ('jpg|jpeg|png|gif|webp|bmp'.indexOf(ext) >= 0) {
-      return '🖼';
+    if ('jpg|jpeg|png|gif|webp|bmp|svg|heic'.indexOf(ext) >= 0) {
+      return $r('sys.symbol.camera');
     }
-    if ('mp4|mkv|avi|mov|flv|wmv|webm'.indexOf(ext) >= 0) {
-      return '🎬';
+    if ('mp4|mkv|avi|mov|flv|wmv|webm|m3u8|ts'.indexOf(ext) >= 0) {
+      return $r('sys.symbol.play_circle');
     }
-    if ('mp3|flac|wav|aac|ogg|m4a'.indexOf(ext) >= 0) {
-      return '🎵';
+    if ('mp3|flac|wav|aac|ogg|m4a|opus'.indexOf(ext) >= 0) {
+      return $r('sys.symbol.waveform');
     }
-    if ('zip|rar|7z|tar|gz'.indexOf(ext) >= 0) {
-      return '🗜';
+    if ('zip|rar|7z|tar|gz|bz2|xz'.indexOf(ext) >= 0) {
+      return $r('sys.symbol.archivebox');
     }
-    if ('apk|hap|exe|msi'.indexOf(ext) >= 0) {
-      return '📦';
+    if ('apk|hap|exe|msi|dmg|pkg'.indexOf(ext) >= 0) {
+      return $r('sys.symbol.square_grid_2x2');
     }
-    return '📄';
+    if ('pdf'.indexOf(ext) >= 0) {
+      return $r('sys.symbol.doc_text');
+    }
+    if ('doc|docx|txt|md|rtf'.indexOf(ext) >= 0) {
+      return $r('sys.symbol.doc');
+    }
+    return $r('sys.symbol.doc_text');
   }
 
   @Builder
@@ -485,7 +505,7 @@ export struct ResolveView {
   @Builder
   platformGrid() {
     Column({ space: 10 }) {
-      Text('支持的平台（点击图标登录）')
+      Text('支持的平台')
         .fontSize(12)
         .fontWeight(FontWeight.Medium)
         .fontColor(AppTheme.textSecondary(this.isDark))
@@ -495,23 +515,18 @@ export struct ResolveView {
         ForEach(PlatformRegistry.allPlatforms(), (p: SharePlatform) => {
           Row({ space: 6 }) {
             Image(platformLogo(p))
-              .width(16)
-              .height(16)
-              .borderRadius(4)
+              .width(18)
+              .height(18)
+              .borderRadius(5)
             Text(platformDisplayName(p))
-              .fontSize(11)
+              .fontSize(12)
               .fontColor(AppTheme.textPrimary(this.isDark))
-            if (SettingsStore.get().getCookie(p).length > 0) {
-              Circle({ width: 5, height: 5 })
-                .fill($r('app.color.success'))
-            }
           }
-          .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+          .padding({ left: 10, right: 12, top: 7, bottom: 7 })
           .margin({ right: 6, bottom: 6 })
           .backgroundColor(AppTheme.cardBg(this.isDark))
-          .borderRadius(20)
+          .borderRadius(16)
           .onClick(() => {
-            // 点平台芯片直接进登录页：登录入口不再只藏在报错横幅和设置页里
             this.loginPlatform = p;
             this.showLogin = true;
           })
