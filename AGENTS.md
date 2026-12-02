@@ -148,19 +148,17 @@ $body = @{ tag_name = $tag; name = "云析 HarmonyOS $tag"; target_commitish = '
 $release = Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$owner/$repo/releases" `
   -Headers $headers -ContentType 'application/json' -Body $body
 
-# 3) 上传附件（PowerShell 5.1 无 -Form，必须用 HttpClient 手工 multipart）
-Add-Type -AssemblyName System.Net.Http
-$client = New-Object System.Net.Http.HttpClient
-$client.DefaultRequestHeaders.Add('Authorization', "Bearer $token")
-$client.DefaultRequestHeaders.Add('User-Agent', 'yunx-release')
-$file = (Resolve-Path 'release/YunX-HarmonyOS-v1.0.0-unsigned.hap').Path
-$content = New-Object System.Net.Http.MultipartFormDataContent
-$stream = [System.IO.File]::OpenRead($file)
-$content.Add((New-Object System.Net.Http.StreamContent($stream)), 'file', (Split-Path $file -Leaf))
-$resp = $client.PostAsync("https://uploads.github.com/repos/$owner/$repo/releases/$($release.id)/assets?name=$(Split-Path $file -Leaf)", $content).Result
-$stream.Dispose()
-"asset upload: $($resp.StatusCode)"
+# 3) 上传附件（用系统自带 curl.exe，二进制直传；勿用 HttpClient/Invoke-WebRequest，本机实测会挂起）
+$name = 'YunX-HarmonyOS-v1.0.0-unsigned.hap'
+$file = (Resolve-Path "release/$name").Path
+curl.exe -sS --max-time 300 -X POST `
+  -H "Authorization: Bearer $token" -H 'User-Agent: yunx-release' `
+  -H 'Content-Type: application/octet-stream' `
+  --data-binary "@$file" `
+  "https://uploads.github.com/repos/$owner/$repo/releases/$($release.id)/assets?name=$name"
 ```
+
+> 实测坑位（2026-12-02）：`System.Net.Http.HttpClient` + `MultipartFormDataContent` 上传 2MB HAP 时会永久挂起（无超时、无报错），改用 `curl.exe --data-binary` 秒级完成。上传成功返回 JSON 里 `state` 必须为 `uploaded`。
 
 发布要点：
 
