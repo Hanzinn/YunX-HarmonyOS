@@ -26,7 +26,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.17` / `versionCode 1000017` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.18` / `versionCode 1000018` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -283,6 +283,7 @@ curl.exe -sS --max-time 300 -X POST `
 | v1.0.15 | 2026-12-02 | fix | 下载页交互：删除改弹「二次确认」防误触（几百 MB 重下代价高）；「直链」调试按钮从卡片移除（确认 netstack 可用后不再需要）；QUEUED 状态也显示「继续」；「重试/继续」用主色实心、删除用危险色，层级更清晰 |
 | v1.0.16 | 2026-12-02 | feat | 全 App 界面与交互：下载卡片**恢复「直链」按钮**（用户要求保留，方便浏览器下载）；解析页文件列表点「下载」**直接开始下载**（原需再去下载页手动点开始）；解析页输入卡片、下载卡片、设置页内容区统一加入场动画（淡入 + 轻微上浮） |
 | v1.0.17 | 2026-12-02 | feat | **全面视觉重做**：下载页去 emoji 改用 sys.symbol 矢量图标（状态徽章 30×30 + 16px 图标），直链/删除改图标按钮；解析页文件图标 emoji → SymbolGlyph（图片/视频/音频/压缩包/安装包/文档各配矢量图标），文件夹用 folder_fill；登录横幅 🔐 → lock_fill；平台芯片去掉登录小绿点，字号统一；文件列表返回键改为 chevron_left 图标 |
+| v1.0.18 | 2026-12-02 | feat | **信息架构重组**：新增「我的」Tab 替代设置 Tab——网盘平台/视频平台分组展示已登录数量、点平台行直接弹半屏登录；设置/关于/调试日志改为三个二级页（router.push）；解析页顶栏去渐变去 APP 图标、链接+平台识别信息合并到输入卡片、状态提示改顶部浮动条（不再插卡片推挤布局）；下载页暂停改图标按钮放直链左侧；设置页新增外观切换（浅色/深色/跟随系统占位） |
 
 ---
 

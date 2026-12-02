@@ -60,18 +60,13 @@ export struct ResolveView {
   build() {
     Column() {
       this.header()
+      // 浮动状态条：固定在内容区顶部，不插卡片、不占布局
+      if (this.busy || this.statusText.length > 0) {
+        this.inlineStatus()
+      }
       Scroll() {
         Column({ space: 12 }) {
           this.inputCard()
-          if (this.recognized.length > 0 && this.parsed !== null) {
-            this.recognizedChip(this.parsed)
-          }
-          if (this.needLogin) {
-            this.loginBanner()
-          }
-          if (this.busy || this.statusText.length > 0) {
-            this.statusCard()
-          }
           if (this.detail !== null && this.files.length > 0) {
             this.fileListCard()
           }
@@ -96,6 +91,33 @@ export struct ResolveView {
     })
   }
 
+  /** 浮动状态条：半透明底 + 左侧图标，固定在内容顶部，不推挤下方卡片 */
+  @Builder
+  inlineStatus() {
+    Row({ space: 8 }) {
+      if (this.busy) {
+        LoadingProgress()
+          .width(16)
+          .height(16)
+          .color($r('app.color.brand_primary'))
+      } else {
+        SymbolGlyph(this.statusIsError ? $r('sys.symbol.exclamationmark_circle_fill') : $r('sys.symbol.info_circle'))
+          .fontSize(16)
+          .fontColor([this.statusIsError ? $r('app.color.danger') : $r('app.color.brand_primary')])
+      }
+      Text(this.statusText)
+        .fontSize(12)
+        .fontColor(this.statusIsError ? $r('app.color.danger') : AppTheme.textPrimary(this.isDark))
+        .layoutWeight(1)
+        .maxLines(2)
+    }
+    .width('100%')
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+    .backgroundColor(this.isDark ? '#CC1B2029' : '#CCFFFFFF')
+    .borderRadius(10)
+    .shadow({ radius: 6, color: this.isDark ? '#40000000' : '#20000000', offsetY: 2 })
+  }
+
   @Builder
   loginSheetBuilder() {
     LoginSheet({
@@ -117,29 +139,26 @@ export struct ResolveView {
     Column() {
       Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
       Row({ space: 10 }) {
-        Image($r('app.media.app_icon'))
-          .width(38)
-          .height(38)
-          .borderRadius(11)
         Column({ space: 1 }) {
           Text('云析')
-            .fontSize(19)
+            .fontSize(22)
             .fontWeight(FontWeight.Bold)
-            .fontColor(Color.White)
+            .fontColor(AppTheme.textPrimary(this.isDark))
           Text('粘贴链接 · 高速下载')
             .fontSize(11)
-            .fontColor(AppTheme.headerSubText())
+            .fontColor(AppTheme.textSecondary(this.isDark))
         }
         .alignItems(HorizontalAlign.Start)
-        Blank()
+        .layoutWeight(1)
+
         Column({ space: 1 }) {
           Text(`${DownloadEngine.get().downloadedCount()}`)
             .fontSize(16)
             .fontWeight(FontWeight.Bold)
-            .fontColor(Color.White)
+            .fontColor(AppTheme.textPrimary(this.isDark))
           Text('已完成')
             .fontSize(9)
-            .fontColor(AppTheme.headerSubText())
+            .fontColor(AppTheme.textSecondary(this.isDark))
         }
         .alignItems(HorizontalAlign.End)
       }
@@ -148,10 +167,6 @@ export struct ResolveView {
       .padding({ left: 20, right: 20 })
     }
     .width('100%')
-    .linearGradient({
-      angle: 135,
-      colors: [[$r('app.color.brand_primary'), 0.0], [AppTheme.gradientEnd(this.isDark), 1.0]]
-    })
   }
 
   @Builder
@@ -201,7 +216,7 @@ export struct ResolveView {
             this.reset();
           })
         Blank()
-        Button(this.busy ? '解析中…' : '开始解析')
+        Button(this.busy ? '解析中…' : '解析')
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
           .height(40)
@@ -214,6 +229,27 @@ export struct ResolveView {
           })
       }
       .width('100%')
+
+      // 识别结果与输入在同一卡片：平台图标 + 名称 + 提取码
+      if (this.parsed !== null) {
+        Row({ space: 6 }) {
+          Image(platformLogo(this.parsed.platform))
+            .width(18)
+            .height(18)
+            .borderRadius(5)
+          Text(`${platformDisplayName(this.parsed.platform)}${this.parsed.pwd.length > 0 ? ` · 提取码 ${this.parsed.pwd}` : ''}`)
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.brand_primary_dark'))
+            .layoutWeight(1)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .width('100%')
+        .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+        .backgroundColor(AppTheme.chipBgActive(this.isDark))
+        .borderRadius(8)
+      }
     }
     .width('100%')
     .backgroundColor(AppTheme.cardBg(this.isDark))
@@ -223,25 +259,6 @@ export struct ResolveView {
     .opacity(this.cardAppeared ? 1 : 0)
     .translate({ y: this.cardAppeared ? 0 : 12 })
     .animation({ duration: 320, curve: Curve.EaseOut })
-  }
-
-  @Builder
-  recognizedChip(p: ParsedShare) {
-    Row({ space: 8 }) {
-      Image(platformLogo(p.platform))
-        .width(20)
-        .height(20)
-        .borderRadius(5)
-      Text(`${platformDisplayName(p.platform)}${p.pwd.length > 0 ? ` · 提取码 ${p.pwd}` : ''}`)
-        .fontSize(13)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.brand_primary_dark'))
-        .layoutWeight(1)
-    }
-    .width('100%')
-    .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-    .backgroundColor(AppTheme.chipBgActive(this.isDark))
-    .borderRadius(10)
   }
 
   @Builder
