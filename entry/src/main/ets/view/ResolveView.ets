@@ -48,9 +48,13 @@ export struct ResolveView {
   @State showLogin: boolean = false;
   @State loginPlatform: SharePlatform = SharePlatform.QUARK;
   @State needLogin: boolean = false;
+  @State cardAppeared: boolean = false;
 
   aboutToAppear(): void {
     this.autoDetectClipboard();
+    animateTo({ duration: 300, curve: Curve.EaseOut }, () => {
+      this.cardAppeared = true;
+    });
   }
 
   build() {
@@ -215,6 +219,10 @@ export struct ResolveView {
     .backgroundColor(AppTheme.cardBg(this.isDark))
     .borderRadius(18)
     .padding(16)
+    // 入场：输入卡片淡入 + 轻微上浮
+    .opacity(this.cardAppeared ? 1 : 0)
+    .translate({ y: this.cardAppeared ? 0 : 12 })
+    .animation({ duration: 320, curve: Curve.EaseOut })
   }
 
   @Builder
@@ -354,7 +362,7 @@ export struct ResolveView {
                 .backgroundColor($r('app.color.brand_primary'))
                 .borderRadius(8)
                 .onClick(() => {
-                  this.downloadShareFile(item);
+                  this.downloadFile(item);
                 })
             }
           }
@@ -745,6 +753,38 @@ export struct ResolveView {
     }
   }
 
+  /** 解析页下载文件：取链 → 入队 → 直接开始（不用再去下载页手动点开始） */
+  private async downloadFile(item: ShareFile): Promise<void> {
+    if (this.detail === null || this.busy) {
+      return;
+    }
+    const api = PlatformRegistry.apiFor(this.detail.platform);
+    if (api === null) {
+      return;
+    }
+    this.busy = true;
+    this.statusText = `正在获取 ${item.name} 的下载直链…`;
+    this.statusIsError = false;
+    try {
+      const cookie = SettingsStore.get().getCookie(this.detail.platform);
+      const entry = await api.getDownloadUrl(this.detail.shareId, this.detail.pwdId, item.fid, cookie);
+      if (entry.size <= 0 && item.size > 0) {
+        entry.size = item.size;
+      }
+      if (entry.name.length === 0) {
+        entry.name = item.name;
+      }
+      this.enqueue(entry, item.name);
+      this.statusText = '';
+    } catch (e) {
+      const err = e as Error;
+      this.statusText = `获取下载直链失败：${err.message}`;
+      this.statusIsError = true;
+    } finally {
+      this.busy = false;
+    }
+  }
+
   private async downloadShareFile(item: ShareFile): Promise<void> {
     if (this.detail === null || this.busy) {
       return;
@@ -808,6 +848,6 @@ export struct ResolveView {
     const task = engine.create(entry, fileName);
     Log.info(`[DL] 入队 ${fileName} size=${entry.size} → start(${task.id})`);
     engine.start(task.id);
-    this.toast('已加入下载队列');
+    this.toast(`已开始下载 ${fileName}`);
   }
 }

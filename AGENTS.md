@@ -26,7 +26,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.15` / `versionCode 1000015` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.16` / `versionCode 1000016` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -281,6 +281,7 @@ curl.exe -sS --max-time 300 -X POST `
 | v1.0.13 | 2026-12-02 | fix | 夸克 761MB 下不了：`fetchChunk` 用「文件总大小 > 100MB 就流式」做分支，导致大文件全走本机不回包的 `requestInStream`。改为**先看 `rangeSupported`**：支持 Range 一律用缓冲式按分片取（与文件大小无关），只有「不支持 Range 且 > 100MB」才流式 |
 | v1.0.14 | 2026-12-02 | fix | 暂停/进度不刷新：`ForEach` 的 key 只有 `task.id`，ArkUI 按 key 复用子节点，字段变化不重建（Compose 会自动重组、ArkUI V1 不会）。key 改为 `${id}_${status}_${downloaded}`；设置页「分片大小」现在对已暂停任务点「继续」时按新值重排并保留已完成前缀；视图初值 8/2 → 1/1 与存储一致，并补一行生效说明 |
 | v1.0.15 | 2026-12-02 | fix | 下载页交互：删除改弹「二次确认」防误触（几百 MB 重下代价高）；「直链」调试按钮从卡片移除（确认 netstack 可用后不再需要）；QUEUED 状态也显示「继续」；「重试/继续」用主色实心、删除用危险色，层级更清晰 |
+| v1.0.16 | 2026-12-02 | feat | 全 App 界面与交互：下载卡片**恢复「直链」按钮**（用户要求保留，方便浏览器下载）；解析页文件列表点「下载」**直接开始下载**（原需再去下载页手动点开始）；解析页输入卡片、下载卡片、设置页内容区统一加入场动画（淡入 + 轻微上浮） |
 
 ---
 

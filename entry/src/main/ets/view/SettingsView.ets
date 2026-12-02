@@ -35,6 +35,7 @@ export struct SettingsView {
   @State loginPlatform: SharePlatform = SharePlatform.QUARK;
   @State editingVideo: VideoPlatform = VideoPlatform.BILIBILI;
   @State videoCookieText: string = '';
+  @State cardAppeared: boolean = false;
 
   aboutToAppear(): void {
     const s = SettingsStore.get();
@@ -42,6 +43,9 @@ export struct SettingsView {
     this.chunkMb = Math.max(1, Math.round(s.chunkSize / (1024 * 1024)));
     this.saveDir = s.saveDir;
     this.clipboardDetect = s.clipboardDetect;
+    animateTo({ duration: 300, curve: Curve.EaseOut }, () => {
+      this.cardAppeared = true;
+    });
   }
 
   build() {
@@ -60,6 +64,10 @@ export struct SettingsView {
       .layoutWeight(1)
       .scrollBar(BarState.Off)
       .align(Alignment.Top)
+      // 入场：内容淡入 + 轻微上浮
+      .opacity(this.cardAppeared ? 1 : 0)
+      .translate({ y: this.cardAppeared ? 0 : 10 })
+      .animation({ duration: 300, curve: Curve.EaseOut })
     }
     .width('100%')
     .height('100%')

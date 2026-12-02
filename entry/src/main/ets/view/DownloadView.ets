@@ -4,6 +4,7 @@
  */
 
 import { promptAction } from '@kit.ArkUI';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { DownloadEngine, DownloadTask, TaskStatus } from '../download/DownloadEngine';
 import { SettingsStore } from '../common/SettingsStore';
 import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
@@ -15,6 +16,7 @@ export struct DownloadView {
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
   @StorageProp('sys_nav_bar_height') navBarH: number = 20;
   @State tasks: DownloadTask[] = [];
+  @State cardAppeared: boolean = false;
 
   aboutToAppear(): void {
     DownloadEngine.get().load();
@@ -189,6 +191,17 @@ export struct DownloadView {
           Blank().layoutWeight(1)
         }
 
+        // 直链：用户明确要保留——复制后可以在浏览器里自行下载（浏览器走 ArkWeb 栈，不限速）
+        Button('直链')
+          .fontSize(12)
+          .height(30)
+          .backgroundColor(AppTheme.chipBg(this.isDark))
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .borderRadius(8)
+          .onClick(() => {
+            this.copyLink(task);
+          })
+
         // 删除先弹确认：误触一次就要重下几百 MB，代价太大
         Button('删除')
           .fontSize(12)
@@ -234,6 +247,27 @@ export struct DownloadView {
     .padding(14)
     .backgroundColor(AppTheme.cardBg(this.isDark))
     .borderRadius(16)
+    // 入场：淡入 + 轻微上浮，卡片出现时更柔和
+    .opacity(this.cardAppeared ? 1 : 0)
+    .translate({ y: this.cardAppeared ? 0 : 14 })
+    .animation({ duration: 260, curve: Curve.EaseOut })
+    .onAppear(() => {
+      animateTo({ duration: 260, curve: Curve.EaseOut }, () => {
+        this.cardAppeared = true;
+      });
+    })
+  }
+
+  /** 复制任务直链：用户可用浏览器（ArkWeb 栈，通常不限速）自行下载 */
+  private async copyLink(task: DownloadTask): Promise<void> {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, task.url);
+      await pasteboard.getSystemPasteboard().setData(data);
+      promptAction.showToast({ message: '直链已复制，可到浏览器粘贴下载' });
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: `复制失败：${err.message}` });
+    }
   }
 
   /** 删除前二次确认，避免手滑重下大文件 */
