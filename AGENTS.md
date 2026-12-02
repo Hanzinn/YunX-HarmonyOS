@@ -26,7 +26,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.4` / `versionCode 1000004` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.5` / `versionCode 1000005` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -270,6 +270,7 @@ curl.exe -sS --max-time 300 -X POST `
 | v1.0.2 | 2026-12-02 | fix | 下载核心：`create()` 预塞占位分片导致永远只发一条整包请求、取链不回 size 导致「0B / 未知大小」、`pause()` 不销毁在途请求导致暂停无效；改用空分片规划 + 列表 size 兜底 + `destroy()` 中断 + 未知大小按字节显示。布局：状态栏高度改为首帧前同步测量（`applyAvoidAreas`），顶栏固定 statusBar+44、内容上边距 12；底栏完全对齐 PrefaceAuto（56 高 / 92% 宽 / 圆角 28 / 距底 `max(16, nav+8)`），三页底部留白统一走 `contentBottomPad()` |
 | v1.0.3 | 2026-12-02 | fix | 下载 0B 的第二层根因：分片从 `requestInStream` + `dataReceive` 改为 `request()` + `ARRAY_BUFFER` 整块取回再落盘（真机上流式回调不触发、请求也不返回，导致永远 0B 且暂停无反应）；每次请求都有明确 `HTTP xxx` 错误；暂停时任何非 DONE 状态一律落 PAUSED；百度 dlink 的 `http://` 升级为 `https://` |
 | v1.0.4 | 2026-12-02 | fix | 写盘偏移语义修正：`writeSync` 的 `offset` 是「文件指针 + offset」而非绝对偏移，单流回退路径复用 fd 会写错位；两条路径统一改 `fs.lseek(fd, 绝对位置)` + 顺序写 |
+| v1.0.5 | 2026-12-02 | feat | 新增调试日志：`common/DebugLog.ets` 800 条环形缓冲（`Log.*` 双写 hilog + 内存），`pages/DebugLogPage.ets` 设置 → 关于 → 调试日志（每秒刷新、按级别着色、清空、导出 txt 到用户自选目录）；`DownloadEngine` 记录新建/开始/规划/探测/每个分片（bytes 区间 / HTTP 码 / 字节数 / 主机）/暂停/结束，`HttpClient` 记录 4xx/5xx |
 
 ---
 

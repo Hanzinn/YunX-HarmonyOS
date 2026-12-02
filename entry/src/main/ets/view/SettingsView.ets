@@ -3,7 +3,8 @@
  * Copyright (C) 2026 CYQawa  (AGPL-3.0)
  */
 
-import { promptAction } from '@kit.ArkUI';
+import { promptAction, router } from '@kit.ArkUI';
+import { bundleManager } from '@kit.AbilityKit';
 import { SettingsStore } from '../common/SettingsStore';
 import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 import { platformDisplayName, platformLogo, SharePlatform } from '../model/Platform';
@@ -433,7 +434,7 @@ export struct SettingsView {
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
               .fontColor(AppTheme.textPrimary(this.isDark))
-            Text('1.0.0 · 移植自 Android 版')
+            Text(`${this.appVersion()} · 移植自 Android 版`)
               .fontSize(11)
               .fontColor(AppTheme.textSecondary(this.isDark))
           }
@@ -454,10 +455,48 @@ export struct SettingsView {
           .fontSize(11)
           .fontColor(AppTheme.textSecondary(this.isDark))
           .margin({ bottom: 8 })
+
+        Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
+
+        Row({ space: 8 }) {
+          Column({ space: 2 }) {
+            Text('调试日志')
+              .fontSize(13)
+              .fontColor(AppTheme.textPrimary(this.isDark))
+            Text('查看解析 / 下载每一步的请求与状态码，可导出 txt')
+              .fontSize(10)
+              .fontColor(AppTheme.textSecondary(this.isDark))
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          Button('打开')
+            .fontSize(12)
+            .height(30)
+            .backgroundColor(AppTheme.chipBg(this.isDark))
+            .fontColor(AppTheme.textPrimary(this.isDark))
+            .borderRadius(8)
+            .onClick(() => {
+              router.pushUrl({ url: 'pages/DebugLogPage' });
+            })
+        }
+        .width('100%')
+        .margin({ bottom: 4 })
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
     }
     .cardStyle(this.isDark)
+  }
+
+  /** 读取真实版本号（AppScope/app.json5 里的 versionName），避免关于页写死版本 */
+  private appVersion(): string {
+    try {
+      const info = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+      return info.versionName;
+    } catch (e) {
+      return '未知版本';
+    }
   }
 }

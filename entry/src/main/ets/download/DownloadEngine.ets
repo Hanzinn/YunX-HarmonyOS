@@ -17,6 +17,7 @@ import { http } from '@kit.NetworkKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Log } from '../common/Log';
+import { DebugLog } from '../common/DebugLog';
 import { SettingsStore } from '../common/SettingsStore';
 import { DownloadEntry } from '../model/ShareModels';
 
@@ -239,6 +240,8 @@ export class DownloadEngine {
     // 「已经规划过」，于是永远只发一条整包请求（不分片、不可续传、进度只有一个点）。
     task.chunks = [];
     task.chunkSize = 0;
+    const headerNames: string = Object.keys(entry.headers).join(',');
+    Log.info(`[DL] 新建任务 ${task.name} size=${entry.size} host=${DebugLog.hostOf(entry.url)} headers=[${headerNames}]`);
     this.tasks.unshift(task);
     this.persist();
     this.touch();
@@ -251,9 +254,12 @@ export class DownloadEngine {
   async start(id: string): Promise<void> {
     const task = this.find(id);
     if (task === null) {
+      Log.warn(`[DL] start(${id}) 找不到任务`);
       return;
     }
+    Log.info(`[DL] start(${id}) status=${task.status} chunks=${task.chunks.length}`);
     if (task.status === TaskStatus.DOWNLOADING || task.status === TaskStatus.DONE) {
+      Log.warn(`[DL] start(${id}) 跳过：当前状态 ${task.status}`);
       return;
     }
     const rt = this.rt(id);
@@ -265,6 +271,8 @@ export class DownloadEngine {
     task.error = '';
     task.status = TaskStatus.DOWNLOADING;
     this.touch();
+    Log.info(`[DL] 开始 ${task.name} total=${task.totalSize} range=${task.rangeSupported} ` +
+      `dir=${SettingsStore.get().saveDir}`);
 
     try {
       await this.ensureDir();
@@ -277,6 +285,8 @@ export class DownloadEngine {
         }
         this.plan(task);
         this.persist();
+        Log.info(`[DL] 规划 ${task.name} total=${task.totalSize} chunkSize=${task.chunkSize} ` +
+          `chunks=${task.chunks.length} range=${task.rangeSupported}`);
       }
       // 不支持 Range 时无法从中间续传：整段重下，避免把整份内容写到偏移位置造成文件损坏
       if (!task.rangeSupported) {
@@ -327,6 +337,8 @@ export class DownloadEngine {
       task.recalc();
       this.persist();
       this.touch();
+      Log.info(`[DL] 结束 ${task.name} status=${task.status} downloaded=${task.downloaded}/${task.totalSize} ` +
+        `error=${task.error.length > 0 ? task.error : '-'}`);
     }
   }
 
@@ -342,6 +354,7 @@ export class DownloadEngine {
       }
     }
     rt.requests = [];
+    Log.info(`[DL] 暂停 ${id}（在途请求已全部 destroy）`);
     const task = this.find(id);
     // 除了已完成的任务，任何状态（含 QUEUED / DOWNLOADING / 刚失败）都要能落到「已暂停」，
     // 否则界面会停在「下载中」但实际没有任何在途请求，看起来就是「暂停按不动」。
@@ -439,6 +452,8 @@ export class DownloadEngine {
         // 不少对象存储不在 HEAD 里声明 accept-ranges，先按支持处理，分片阶段会自愈
         task.rangeSupported = true;
       }
+      Log.info(`[DL] 探测 HTTP ${res.responseCode} len=${len.length > 0 ? len : '-'} ` +
+        `ranges=${ranges.length > 0 ? ranges : '-'}`);
     } catch (e) {
       const err = e as Error;
       if (err.message === HLS_UNSUPPORTED) {
@@ -580,6 +595,7 @@ export class DownloadEngine {
         }
         request = http.createHttp();
         rt.requests.push(request);
+        Log.info(`[DL] 分片 ${chunk.index} 请求 bytes=${from}-${to} host=${DebugLog.hostOf(task.url)}`);
         const res = await request.request(task.url, {
           method: http.RequestMethod.GET,
           header: headers,
@@ -600,6 +616,7 @@ export class DownloadEngine {
         }
         const body = res.result as ArrayBuffer;
         const got = body === undefined || body === null ? 0 : body.byteLength;
+        Log.info(`[DL] 分片 ${chunk.index} HTTP ${code} bytes=${got} ct=${DebugLog.hostOf(task.url)}`);
         if (got <= 0) {
           throw new Error(`响应为空（HTTP ${code}）`);
         }
@@ -702,6 +719,7 @@ export class DownloadEngine {
         if (code !== 200 && code !== 206) {
           throw new Error(`下载请求失败：HTTP ${code}`);
         }
+        Log.info(`[DL] 流式结束 HTTP ${code} downloaded=${task.downloaded}`);
         return;
       } catch (e) {
         const err = e as Error;

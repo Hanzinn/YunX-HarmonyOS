@@ -806,6 +806,7 @@ export struct ResolveView {
   private enqueue(entry: DownloadEntry, fileName: string): void {
     const engine = DownloadEngine.get();
     const task = engine.create(entry, fileName);
+    Log.info(`[DL] 入队 ${fileName} size=${entry.size} → start(${task.id})`);
     engine.start(task.id);
     this.toast('已加入下载队列');
   }

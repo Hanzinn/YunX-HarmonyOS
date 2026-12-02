@@ -12,6 +12,7 @@
 import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Log } from '../common/Log';
+import { DebugLog } from '../common/DebugLog';
 
 export class HttpRequest {
   url: string = '';
@@ -96,6 +97,10 @@ export class HttpClient {
         options.extraData = req.body;
       }
       const res = await request.request(req.url, options);
+      // 只记「方法 + 主机 + 状态码」：query 里有 token，绝不能整条落日志
+      if ((res.responseCode as number) >= 400) {
+        Log.warn(`HTTP ${res.responseCode as number} ${req.method} ${DebugLog.hostOf(req.url)}`);
+      }
       const out = new HttpResponse();
       out.status = res.responseCode as number;
       out.headers = HttpClient.toHeaderMap(res.header);
