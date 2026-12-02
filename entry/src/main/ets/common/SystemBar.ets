@@ -22,13 +22,33 @@ export class SystemBarInfo {
    * 请用 @StorageProp('sys_status_bar_height') 读，才能在高值变化时重排。
    */
   static statusBarHeight(): number {
-    return AppStorage.get<number>('sys_status_bar_height') ?? 32;
+    return AppStorage.get<number>('sys_status_bar_height') ?? 38;
   }
 
   static navBarHeight(): number {
     return AppStorage.get<number>('sys_nav_bar_height') ?? 20;
   }
 }
+
+/**
+ * 悬浮底栏几何（对齐 PrefaceAuto 的 AuraTabBar：56 高、92% 宽、圆角 28、
+ * 距底部 max(16, 小横条高度 + 8)）。改这里会同时影响三个页面的内容留白。
+ */
+export const TAB_BAR_HEIGHT: number = 56;
+export const TAB_BAR_RADIUS: number = 28;
+
+/** 底栏距屏幕底部的距离 */
+export function tabBarMarginBottom(navBarHeight: number): number {
+  return Math.max(16, navBarHeight + 8);
+}
+
+/** 页面内容底部留白：底栏高度 + 外边距 + 12 呼吸位，保证最后一项不被底栏盖住 */
+export function contentBottomPad(navBarHeight: number): number {
+  return TAB_BAR_HEIGHT + tabBarMarginBottom(navBarHeight) + 12;
+}
+
+/** 顶栏内容区高度（不含状态栏），对齐 PrefaceAuto 的 statusBar + 44 做法 */
+export const HEADER_CONTENT_HEIGHT: number = 44;
 
 /** 页面/组件级动态主题色（跟随 @StorageProp('isDarkMode') 调用处自动刷新） */
 export class AppTheme {
@@ -134,6 +154,11 @@ export function measureAvoidAreas(context: common.UIAbilityContext): void {
   });
 }
 
+/** 同步读一次避让区：EntryAbility 在 loadContent 之前调用，避免首帧按默认值排版导致顶栏压住状态栏 */
+export function applyAvoidAreas(win: window.Window): void {
+  readAndStore(win);
+}
+
 function readAndStore(win: window.Window): void {
   try {
     const topArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
@@ -151,7 +176,7 @@ function readAndStore(win: window.Window): void {
 
 /** 状态栏高度下限 24vp：全屏布局下部分机型回报 0，按 0 排版会把顶栏顶到系统图标底下 */
 function storeStatusBar(vp: number): void {
-  const h = vp > 0 ? Math.max(24, vp) : 32;
+  const h = vp > 0 ? Math.max(24, vp) : 38;
   AppStorage.setOrCreate<number>('sys_status_bar_height', Math.round(h));
 }
 

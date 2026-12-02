@@ -26,7 +26,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.1` / `versionCode 1000001` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.2` / `versionCode 1000002` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -267,6 +267,7 @@ curl.exe -sS --max-time 300 -X POST `
 | :--- | :--- | :--- | :--- |
 | v1.0.0 | 2026-12-02 | release | 首版移植上传：10 个网盘（夸克 / UC / 123 / 百度 / 迅雷 / 115 / 139 / 光鸭 / 蓝奏 / 蓝奏优享）+ 7 个视频平台（抖音 / B 站 / 小红书 / 快手 / AcFun / 微博 / Pixiv）分享链接解析，Range 分片并发下载引擎；建立本协作规范与 Releases 发版流程 |
 | v1.0.1 | 2026-12-02 | fix | 真机反馈修复：123 点「打开」目录抛 `undefined is not callable`（`FileId` 为数字未转字符串）、网盘登录「假成功」（改用桌面 UA + DOM Storage + 按平台读取 Cookie/localStorage 令牌 + `checkLogin` 校验）、剪贴板缺 `READ_PASTEBOARD` 权限、重启后下载任务方法丢失、图集文件名互相覆盖、视频整段文案被当 URL；补 123/百度/139 直链下载头 |
+| v1.0.2 | 2026-12-02 | fix | 下载核心：`create()` 预塞占位分片导致永远只发一条整包请求、取链不回 size 导致「0B / 未知大小」、`pause()` 不销毁在途请求导致暂停无效；改用空分片规划 + 列表 size 兜底 + `destroy()` 中断 + 未知大小按字节显示。布局：状态栏高度改为首帧前同步测量（`applyAvoidAreas`），顶栏固定 statusBar+44、内容上边距 12；底栏完全对齐 PrefaceAuto（56 高 / 92% 宽 / 圆角 28 / 距底 `max(16, nav+8)`），三页底部留白统一走 `contentBottomPad()` |
 
 ---
 

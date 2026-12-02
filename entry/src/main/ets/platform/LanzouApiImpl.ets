@@ -518,10 +518,15 @@ export class LanzouApi implements NetdiskApi {
       name = LanzouApi.str(ajaxJson.inf).trim();
     }
 
+    // 直链落在下载节点域名上：Referer 与 Cookie 都必须按**直链自己的域**算。
+    // 写分享页域会被 CDN 判盗链（403 / 二次校验页）；只带 down_ip 会缺 acw_sc__v2。
+    const dlHost: string = LanzouApi.hostOf(probe.url);
+    const dlOrigin: string = LanzouApi.originOf(probe.url);
     const dlHeaders: Record<string, string> = {};
     dlHeaders['User-Agent'] = LanzouConstants.WEB_UA;
-    dlHeaders['Referer'] = `${page.baseUrl}/`;
-    dlHeaders['Cookie'] = LanzouConstants.DOWN_IP_COOKIE;
+    dlHeaders['Referer'] = dlOrigin.length > 0 ? `${dlOrigin}/` : `${page.baseUrl}/`;
+    const mergedCookie: string = this.jar.merged(dlHost, LanzouConstants.DOWN_IP_COOKIE);
+    dlHeaders['Cookie'] = mergedCookie.length > 0 ? mergedCookie : LanzouConstants.DOWN_IP_COOKIE;
 
     const entry: DownloadEntry = new DownloadEntry();
     entry.name = name;

@@ -59,7 +59,7 @@ export struct NavTabItem {
       .hitTestBehavior(HitTestMode.None)
     }
     .layoutWeight(1)
-    .height(46)
+    .height(48)
     .borderRadius(22)
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {

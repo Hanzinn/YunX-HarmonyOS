@@ -8,7 +8,7 @@ import { abilityAccessCtrl, common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
 import { Log } from '../common/Log';
 import { SettingsStore } from '../common/SettingsStore';
-import { AppTheme } from '../common/SystemBar';
+import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 import { DownloadEngine } from '../download/DownloadEngine';
 import { DownloadEntry, ShareDetail, ShareFile } from '../model/ShareModels';
 import { ParsedShare, platformDisplayName, platformLogo, SharePlatform } from '../model/Platform';
@@ -33,7 +33,7 @@ const PAD_H: number = 16;
 @Component
 export struct ResolveView {
   @StorageProp('isDarkMode') isDark: boolean = false;
-  @StorageProp('sys_status_bar_height') statusBarH: number = 32;
+  @StorageProp('sys_status_bar_height') statusBarH: number = 38;
   @StorageProp('sys_nav_bar_height') navBarH: number = 20;
   @State input: string = '';
   @State busy: boolean = false;
@@ -77,7 +77,7 @@ export struct ResolveView {
           this.platformGrid()
         }
         .width('100%')
-        .padding({ left: PAD_H, right: PAD_H, bottom: this.bottomPad() })
+        .padding({ left: PAD_H, right: PAD_H, top: 12, bottom: this.bottomPad() })
       }
       .layoutWeight(1)
       .scrollBar(BarState.Off)
@@ -140,7 +140,8 @@ export struct ResolveView {
         .alignItems(HorizontalAlign.End)
       }
       .width('100%')
-      .padding({ left: 20, right: 20, top: 8, bottom: 18 })
+      .height(HEADER_CONTENT_HEIGHT)
+      .padding({ left: 20, right: 20 })
     }
     .width('100%')
     .linearGradient({
@@ -515,7 +516,7 @@ export struct ResolveView {
   }
 
   private bottomPad(): number {
-    return 58 + this.navBarH + 34;
+    return contentBottomPad(this.navBarH);
   }
 
   private currentPath(): string {
@@ -758,6 +759,14 @@ export struct ResolveView {
     try {
       const cookie = SettingsStore.get().getCookie(this.detail.platform);
       const entry = await api.getDownloadUrl(this.detail.shareId, this.detail.pwdId, item.fid, cookie);
+      // 平台取链接口多数不回文件大小；列表里已经有 size，兜底写进任务，
+      // 否则下载页只能显示「未知大小」，进度条也永远 0%。
+      if (entry.size <= 0 && item.size > 0) {
+        entry.size = item.size;
+      }
+      if (entry.name.length === 0) {
+        entry.name = item.name;
+      }
       this.enqueue(entry, item.name);
       this.statusText = '';
     } catch (e) {

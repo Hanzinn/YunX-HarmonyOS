@@ -5,7 +5,7 @@
 
 import { promptAction } from '@kit.ArkUI';
 import { SettingsStore } from '../common/SettingsStore';
-import { AppTheme } from '../common/SystemBar';
+import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 import { platformDisplayName, platformLogo, SharePlatform } from '../model/Platform';
 import { VideoPlatform, videoPlatformDisplayName } from '../platform/NetdiskApi';
 import { PlatformRegistry } from '../platform/PlatformRegistry';
@@ -22,7 +22,7 @@ function cardStyle(isDark: boolean) {
 @Component
 export struct SettingsView {
   @StorageProp('isDarkMode') isDark: boolean = false;
-  @StorageProp('sys_status_bar_height') statusBarH: number = 32;
+  @StorageProp('sys_status_bar_height') statusBarH: number = 38;
   @StorageProp('sys_nav_bar_height') navBarH: number = 20;
   @State concurrency: number = 8;
   @State chunkMb: number = 2;
@@ -54,7 +54,7 @@ export struct SettingsView {
           this.aboutCard()
         }
         .width('100%')
-        .padding({ left: 16, right: 16, bottom: this.bottomPad() })
+        .padding({ left: 16, right: 16, top: 12, bottom: this.bottomPad() })
       }
       .layoutWeight(1)
       .scrollBar(BarState.Off)
@@ -70,7 +70,7 @@ export struct SettingsView {
   }
 
   private bottomPad(): number {
-    return 58 + this.navBarH + 34;
+    return contentBottomPad(this.navBarH);
   }
 
   @Builder
@@ -90,7 +90,8 @@ export struct SettingsView {
         .alignItems(HorizontalAlign.Start)
       }
       .width('100%')
-      .padding({ left: 20, right: 20, top: 8, bottom: 18 })
+      .height(HEADER_CONTENT_HEIGHT)
+      .padding({ left: 20, right: 20 })
     }
     .width('100%')
     .linearGradient({

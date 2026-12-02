@@ -5,7 +5,7 @@ import { Log } from '../common/Log';
 import { SettingsStore } from '../common/SettingsStore';
 import { HttpClient } from '../network/HttpClient';
 import { DownloadEngine } from '../download/DownloadEngine';
-import { applySystemBars, measureAvoidAreas, setDarkMode } from '../common/SystemBar';
+import { applyAvoidAreas, applySystemBars, measureAvoidAreas, setDarkMode } from '../common/SystemBar';
 
 export default class EntryAbility extends UIAbility {
   // 主窗口句柄：退后台瞬间需要同步改系统栏，getLastWindow 是异步的，创建阶段就缓存引用
@@ -30,11 +30,14 @@ export default class EntryAbility extends UIAbility {
       if (win) {
         this.mainWindow = win;
         applySystemBars(win, isDark);
+        // 首帧之前就把真实状态栏/小横条高度写进 AppStorage，避免顶栏压住系统图标
+        applyAvoidAreas(win);
       }
     } catch (e) {
       windowStage.getMainWindow().then((win: window.Window) => {
         this.mainWindow = win;
         applySystemBars(win, isDark);
+        applyAvoidAreas(win);
       }).catch(() => {
       });
     }

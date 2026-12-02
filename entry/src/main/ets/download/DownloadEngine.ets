@@ -77,6 +77,11 @@ export class DownloadTask {
     return Math.min(100, Math.round(this.downloaded * 1000 / this.totalSize) / 10);
   }
 
+  /** 服务端是否给出了总大小；false 时界面只能显示已下载字节 */
+  sizeKnown(): boolean {
+    return this.totalSize > 0;
+  }
+
   speedText(): string {
     if (this.status !== TaskStatus.DOWNLOADING) {
       return '';
@@ -99,6 +104,8 @@ class RuntimeState {
   lastTickBytes: number = 0;
   lastTickTime: number = 0;
   speed: number = 0;
+  /** 在途的 http 句柄：pause 时直接 destroy 才能真正中断流式下载 */
+  requests: http.HttpRequest[] = [];
 }
 
 const TASKS_KEY = 'download_tasks';
@@ -228,11 +235,10 @@ export class DownloadEngine {
     task.status = TaskStatus.QUEUED;
     task.createdAt = Date.now();
     task.savePath = `${settings.saveDir}/${DownloadEngine.safeName(task.name)}`;
-    const chunk = new ChunkState();
-    chunk.index = 0;
-    chunk.start = 0;
-    chunk.end = entry.size > 0 ? entry.size - 1 : 0;
-    task.chunks = [chunk];
+    // 分片规划留空，交给 start() 统一 plan()：这里先塞一个占位分片会让 start() 误判
+    // 「已经规划过」，于是永远只发一条整包请求（不分片、不可续传、进度只有一个点）。
+    task.chunks = [];
+    task.chunkSize = 0;
     this.tasks.unshift(task);
     this.persist();
     this.touch();
@@ -262,8 +268,13 @@ export class DownloadEngine {
 
     try {
       await this.ensureDir();
-      if (task.totalSize <= 0 || task.chunks.length <= 1) {
-        await this.probe(task);
+      // 只在「还没做过分片规划」时规划一次：续传/重试绝不能调用 plan()，否则分片进度会被清零。
+      // 大小已知（多数平台列表里就带 size）时不再探测，直接按 Range 分片；探测失败也不会把
+      // 已知大小的任务降级成单流。
+      if (task.chunks.length === 0) {
+        if (task.totalSize <= 0) {
+          await this.probe(task);
+        }
         this.plan(task);
         this.persist();
       }
@@ -322,8 +333,17 @@ export class DownloadEngine {
   pause(id: string): void {
     const rt = this.rt(id);
     rt.aborted = true;
+    // 光把标记置 true 不够：正在跑的 requestInStream 只有 destroy 才会立刻停下
+    for (let i = 0; i < rt.requests.length; i++) {
+      try {
+        rt.requests[i].destroy();
+      } catch (e) {
+        // 已结束的句柄 destroy 会抛，忽略
+      }
+    }
+    rt.requests = [];
     const task = this.find(id);
-    if (task !== null && task.status === TaskStatus.DOWNLOADING) {
+    if (task !== null && (task.status === TaskStatus.DOWNLOADING || task.status === TaskStatus.QUEUED)) {
       task.status = TaskStatus.PAUSED;
       this.persist();
       this.touch();
@@ -525,6 +545,7 @@ export class DownloadEngine {
           headers['Range'] = `bytes=${from}-${to}`;
         }
         request = http.createHttp();
+        rt.requests.push(request);
         let position = from;
         let writeError: string = '';
 
@@ -538,7 +559,9 @@ export class DownloadEngine {
             }
             fs.writeSync(file.fd, data, { offset: position, length: data.byteLength });
             position += data.byteLength;
-            chunk.done = Math.min(chunk.length(), position - chunk.start);
+            const written = position - chunk.start;
+            // 大小未知时不能夹到 chunk.length()（那是 1），否则界面永远显示 0% / 0B
+            chunk.done = task.totalSize > 0 ? Math.min(chunk.length(), written) : written;
             task.recalc();
             const now = Date.now();
             if (now - rt.lastPersist > FLUSH_INTERVAL_MS) {
@@ -574,7 +597,9 @@ export class DownloadEngine {
         if (!task.rangeSupported && code !== 200 && code !== 206) {
           throw new Error(`下载请求失败：HTTP ${code}`);
         }
-        chunk.done = chunk.length();
+        if (task.totalSize > 0) {
+          chunk.done = chunk.length();
+        }
         task.recalc();
         return;
       } catch (e) {
@@ -593,7 +618,15 @@ export class DownloadEngine {
       } finally {
         if (request !== null) {
           request.off('dataReceive');
-          request.destroy();
+          try {
+            request.destroy();
+          } catch (e) {
+            // 已销毁
+          }
+          const at = rt.requests.indexOf(request);
+          if (at >= 0) {
+            rt.requests.splice(at, 1);
+          }
         }
         if (file !== null) {
           try {

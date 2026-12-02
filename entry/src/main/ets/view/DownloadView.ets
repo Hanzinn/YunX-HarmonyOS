@@ -1,4 +1,4 @@
-﻿/*
+/*
  * YunX (云析) 鸿蒙版 - 下载管理页
  * Copyright (C) 2026 CYQawa  (AGPL-3.0)
  */
@@ -6,13 +6,13 @@
 import { promptAction } from '@kit.ArkUI';
 import { DownloadEngine, DownloadTask, TaskStatus } from '../download/DownloadEngine';
 import { SettingsStore } from '../common/SettingsStore';
-import { AppTheme } from '../common/SystemBar';
+import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 
 @Component
 export struct DownloadView {
   @StorageProp('downloadTick') @Watch('onTick') tick: number = 0;
   @StorageProp('isDarkMode') isDark: boolean = false;
-  @StorageProp('sys_status_bar_height') statusBarH: number = 32;
+  @StorageProp('sys_status_bar_height') statusBarH: number = 38;
   @StorageProp('sys_nav_bar_height') navBarH: number = 20;
   @State tasks: DownloadTask[] = [];
 
@@ -34,7 +34,7 @@ export struct DownloadView {
   }
 
   private bottomPad(): number {
-    return 58 + this.navBarH + 34;
+    return contentBottomPad(this.navBarH);
   }
 
   build() {
@@ -53,7 +53,7 @@ export struct DownloadView {
         }
         .width('100%')
         .layoutWeight(1)
-        .padding({ left: 16, right: 16, top: 4, bottom: this.bottomPad() })
+        .padding({ left: 16, right: 16, top: 12, bottom: this.bottomPad() })
         .scrollBar(BarState.Off)
       }
     }
@@ -92,7 +92,8 @@ export struct DownloadView {
         }
       }
       .width('100%')
-      .padding({ left: 20, right: 20, top: 8, bottom: 18 })
+      .height(HEADER_CONTENT_HEIGHT)
+      .padding({ left: 20, right: 20 })
     }
     .width('100%')
     .linearGradient({
@@ -149,18 +150,31 @@ export struct DownloadView {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Text(`${task.progress()}%`)
+        Text(task.sizeKnown() ? `${task.progress()}%` : '—')
           .fontSize(15)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.statusColor(task))
       }
       .width('100%')
 
-      Progress({ value: task.progress(), total: 100, type: ProgressType.Linear })
+      if (task.sizeKnown()) {
+        Progress({ value: task.progress(), total: 100, type: ProgressType.Linear })
+          .width('100%')
+          .height(6)
+          .color(this.statusColor(task))
+          .backgroundColor(AppTheme.divider(this.isDark))
+      } else {
+        Row({ space: 8 }) {
+          LoadingProgress()
+            .width(14)
+            .height(14)
+            .color(this.statusColor(task))
+          Text(this.unknownSizeText(task))
+            .fontSize(11)
+            .fontColor(AppTheme.textSecondary(this.isDark))
+        }
         .width('100%')
-        .height(6)
-        .color(this.statusColor(task))
-        .backgroundColor(AppTheme.divider(this.isDark))
+      }
 
       Row({ space: 8 }) {
         if (task.status === TaskStatus.DOWNLOADING) {
@@ -254,6 +268,19 @@ export struct DownloadView {
   private subtitle(task: DownloadTask): string {
     const total = DownloadEngine.formatSize(task.totalSize);
     const done = DownloadEngine.formatSize(task.downloaded);
+    if (!task.sizeKnown()) {
+      // 服务器没回 Content-Length：绝不能拼成「0 B / 未知大小」，只报已下载量
+      switch (task.status) {
+        case TaskStatus.DONE:
+          return `已完成 · ${done}`;
+        case TaskStatus.FAILED:
+          return task.error.length > 0 ? task.error : `失败 · 已下载 ${done}`;
+        case TaskStatus.PAUSED:
+          return `已暂停 · 已下载 ${done} · 大小未知`;
+        default:
+          return `下载中 · 已下载 ${done} · 大小未知`;
+      }
+    }
     switch (task.status) {
       case TaskStatus.DONE:
         return `已完成 · ${total}`;
@@ -266,5 +293,16 @@ export struct DownloadView {
       default:
         return `等待中 · ${total}`;
     }
+  }
+
+  /** 大小未知时的进度行（用转圈表示进度不可计算） */
+  private unknownSizeText(task: DownloadTask): string {
+    if (task.status === TaskStatus.PAUSED) {
+      return '已暂停';
+    }
+    if (task.status === TaskStatus.FAILED) {
+      return '已失败';
+    }
+    return `流式下载 · 已写入 ${DownloadEngine.formatSize(task.downloaded)}`;
   }
 }

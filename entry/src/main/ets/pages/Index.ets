@@ -13,7 +13,7 @@ import { DownloadEngine } from '../download/DownloadEngine';
 import { DownloadView } from '../view/DownloadView';
 import { ResolveView } from '../view/ResolveView';
 import { SettingsView } from '../view/SettingsView';
-import { SystemBarInfo, AppTheme, isDarkMode } from '../common/SystemBar';
+import { SystemBarInfo, AppTheme, TAB_BAR_HEIGHT, TAB_BAR_RADIUS, tabBarMarginBottom, isDarkMode } from '../common/SystemBar';
 import { NavTabItem } from '../view/NavTabItem';
 
 /** @Entry 根容器已经把内容铺到系统栏下，这里按实测值做主动避让 */
@@ -81,13 +81,13 @@ struct Index {
       }
       .width('100%')
       .height('100%')
-      .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+      .padding({ left: 6, right: 6, top: 4, bottom: 4 })
       .alignItems(VerticalAlign.Center)
     }
-    .width('88%')
-    .height(58)
-    // 底栏抬升：手势小横条高度 + 24 的呼吸位，最小 34
-    .margin({ bottom: Math.max(34, this.navBarHeight + 24) })
+    .width('92%')
+    .height(TAB_BAR_HEIGHT)
+    // 底栏抬升：与 PrefaceAuto 一致——小横条高度 + 8 呼吸位，最小 16
+    .margin({ bottom: tabBarMarginBottom(this.navBarHeight) })
     // 不用系统 BlurStyle 材质（自带灰蒙版），改用纯模糊保留底色
     .backgroundEffect({
       radius: 22,
@@ -97,7 +97,7 @@ struct Index {
       blurOptions: { grayscale: [0, 0] }
     })
     .backgroundColor(AppTheme.barBg(this.isDark))
-    .borderRadius(29)
+    .borderRadius(TAB_BAR_RADIUS)
     .border({ width: 1, color: AppTheme.barBorder(this.isDark) })
     .shadow({ radius: 22, color: AppTheme.barShadow(this.isDark), offsetY: 8 })
     .clip(true)
