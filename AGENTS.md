@@ -26,7 +26,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.10` / `versionCode 1000010` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.11` / `versionCode 1000011` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -276,6 +276,7 @@ curl.exe -sS --max-time 300 -X POST `
 | v1.0.8 | 2026-12-02 | fix | 降级时旧 worker 未退出（日志里「策略=single 但 bytes 还是旧区间」）：引入 `rt.generation` 代次取消 + 销毁在途句柄；请求加 180s 总死线（netstack readTimeout 会被滴流续命，曾挂 10 分钟）；百度取链后不再立即删转存文件；百度直链头补 `Referer` / `Accept-Encoding: identity`；下载卡片新增「直链」按钮便于浏览器对照验证 |
 | v1.0.9 | 2026-12-02 | feat | 浏览器能下、App 卡死后，新增**请求头变体自动探测**：任务首次开始用 1KB Range 依次试 `default` / `browser-ua` / `no-cookie` / `browser-ua-no-cookie` / `no-referer` 五套头（每套 10s 死线），结果逐条落日志并持久化选中变体；`MAX_RETRY` 4→2、单连接死线 180s→90s |
 | v1.0.10 | 2026-12-02 | feat | 用户确认浏览器打开的就是**同一条 dlink**，问题锁定 netstack：探测升级为「协议 × 头」二维（`h1-default` / `h2-default` / `h2-browser-ua` / `h2-browser-full` / `h1-browser-full` / `h2-no-cookie`），探测出的 `useHttp2` 持久化并按之发下载请求，日志行尾加 `proto=h1/h2` |
+| v1.0.11 | 2026-12-02 | fix | **0B 的最终答案：百度限速 ~82KB/s**（日志 `分片 2 HTTP 206 bytes=2097152 cost=25557ms`）。4 并发平分带宽 → 2MB 分片需 100s，必然撞 30s 读超时。改：默认并发 1、分片 2MB→1MB、读超时 30s→120s、单连接死线按大小估算（≥3min，上限 30min）、日志追加 `KB/s` |
 
 ---
 

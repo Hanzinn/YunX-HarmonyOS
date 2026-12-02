@@ -21,9 +21,9 @@ export class SettingsStore {
   private store: preferences.Preferences | null = null;
 
   /** 下载分片并发上限（对齐 Android 端 32 上限） */
-  concurrency: number = 4;
+  concurrency: number = 1;
   /** 单分片大小（字节），默认 2MB */
-  chunkSize: number = 2 * 1024 * 1024;
+  chunkSize: number = 1 * 1024 * 1024;
   /** 保存目录（应用沙箱内绝对路径） */
   saveDir: string = '';
   proxyHost: string = '';
@@ -49,8 +49,8 @@ export class SettingsStore {
     if (this.saveDir.length === 0) {
       this.saveDir = defaultDir;
     }
-    this.concurrency = this.store.getSync('concurrency', 4) as number;
-    this.chunkSize = this.store.getSync('chunk_size', 2 * 1024 * 1024) as number;
+    this.concurrency = this.store.getSync('concurrency', 1) as number;
+    this.chunkSize = this.store.getSync('chunk_size', 1 * 1024 * 1024) as number;
     this.proxyHost = this.store.getSync('proxy_host', '') as string;
     this.proxyPort = this.store.getSync('proxy_port', 0) as number;
     this.clipboardDetect = this.store.getSync('clipboard_detect', true) as boolean;

@@ -768,12 +768,13 @@ export class DownloadEngine {
         const options: http.HttpRequestOptions = {
           method: http.RequestMethod.GET,
           header: headers,
-          connectTimeout: 10000,
-          // 单连接要一口气拉完整包，读超时给宽一点；分片只有 2MB，30s 足够
-          readTimeout: task.rangeSupported ? 30000 : 60000,
+          connectTimeout: 15000,
+          // 百度免费账号实测被限到 ~80KB/s：2MB 分片要 25s，整包 11MB 要 2 分多钟。
+          // 读超时给足 120s，否则 netstack 会在数据还在流的时候判 Operation timeout。
+          readTimeout: 120000,
           usingCache: false,
           expectDataType: http.HttpDataType.ARRAY_BUFFER,
-          // 协议版本按探测结果来：浏览器（ArkWeb）用 H2 能下，说明这个 CDN 的 H1 通道可能本身就有问题
+          // 协议版本按探测结果来（H1/H2 都实测可用，默认沿用探测通过的那个）
           usingProtocol: task.useHttp2 ? http.HttpProtocol.HTTP2 : http.HttpProtocol.HTTP1_1,
           maxLimit: limit
         };
@@ -783,7 +784,11 @@ export class DownloadEngine {
         const startedAt: number = Date.now();
         Log.info(`[DL] 分片 ${chunk.index} 请求 bytes=${from}-${to} host=${DebugLog.hostOf(task.url)} ` +
           `策略=${task.rangeSupported ? 'range' : 'single'} proto=${task.useHttp2 ? 'h2' : 'h1'}`);
-        const res = await DownloadEngine.withDeadline(handle.request(task.url, options), 90000, () => {
+        // 总时长按「保守 40KB/s」估算：分片至少 3 分钟，单连接按文件大小算，上限 30 分钟
+        const budgetMs: number = task.rangeSupported
+          ? 180000
+          : Math.min(1800000, Math.max(180000, Math.ceil(task.totalSize / 40960) * 1000));
+        const res = await DownloadEngine.withDeadline(handle.request(task.url, options), budgetMs, () => {
           try {
             handle.destroy();
           } catch (e) {
@@ -803,7 +808,8 @@ export class DownloadEngine {
         }
         const body = res.result as ArrayBuffer;
         const got = body === undefined || body === null ? 0 : body.byteLength;
-        Log.info(`[DL] 分片 ${chunk.index} HTTP ${code} bytes=${got} cost=${cost}ms`);
+        const kbps: number = cost > 0 ? Math.round(got / 1024 * 1000 / cost) : 0;
+        Log.info(`[DL] 分片 ${chunk.index} HTTP ${code} bytes=${got} cost=${cost}ms ${kbps}KB/s`);
         if (got <= 0) {
           throw new Error(`响应为空（HTTP ${code}）`);
         }
