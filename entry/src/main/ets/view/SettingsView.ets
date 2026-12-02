@@ -25,8 +25,8 @@ export struct SettingsView {
   @StorageProp('isDarkMode') isDark: boolean = false;
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
   @StorageProp('sys_nav_bar_height') navBarH: number = 20;
-  @State concurrency: number = 8;
-  @State chunkMb: number = 2;
+  @State concurrency: number = 1;
+  @State chunkMb: number = 1;
   @State saveDir: string = '';
   @State clipboardDetect: boolean = true;
   @State cookieVersion: number = 0;
@@ -277,6 +277,11 @@ export struct SettingsView {
           }
         }
         .width('100%')
+
+        Text('修改后：新任务立即生效；已暂停的任务点「继续」时会按新分片大小重排（已完成进度保留）')
+          .fontSize(10)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+          .width('100%')
 
         Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
 

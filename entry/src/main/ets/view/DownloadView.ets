@@ -50,7 +50,10 @@ export struct DownloadView {
             ListItem() {
               this.taskCard(task)
             }
-          }, (task: DownloadTask) => task.id)
+          // key 里必须带 status / downloaded：ForEach 只按 key 复用子节点，
+          // 只用 task.id 的话「状态变了/字节变了」不会重建卡片 —— 表现就是
+          // 点暂停界面没反应、下载中进度不动，杀进程重进才刷新。
+          }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
         }
         .width('100%')
         .layoutWeight(1)

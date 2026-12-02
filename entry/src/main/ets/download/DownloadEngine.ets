@@ -297,6 +297,26 @@ export class DownloadEngine {
 
     try {
       await this.ensureDir();
+      // 设置页改了「分片大小」后，继续旧任务时按新尺寸重排：
+      // 分片是按顺序完成的，已完成字节一定是一段连续前缀，直接回填即可，不会丢进度。
+      const settings = SettingsStore.get();
+      if (task.chunks.length > 0 && task.rangeSupported && settings.chunkSize > 0 &&
+        task.chunkSize !== settings.chunkSize) {
+        const donePrefix: number = task.downloaded;
+        task.chunkSize = settings.chunkSize;
+        this.plan(task);
+        let remaining: number = donePrefix;
+        for (let i = 0; i < task.chunks.length; i++) {
+          const c = task.chunks[i];
+          const len = c.length();
+          c.done = remaining >= len ? len : Math.max(0, remaining);
+          remaining -= c.done;
+        }
+        task.recalc();
+        Log.info(`[DL] 按新分片大小重排 ${task.name} chunkSize=${task.chunkSize} ` +
+          `chunks=${task.chunks.length} done=${task.downloaded}`);
+        this.persist();
+      }
       // 第一次跑这个任务：先用 1KB 探测哪套请求头能拿到数据（结果会写进日志并持久化）
       if (task.variant.length === 0) {
         await this.probeVariants(task);
