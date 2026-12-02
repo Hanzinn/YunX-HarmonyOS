@@ -4,7 +4,6 @@
  */
 
 import { promptAction } from '@kit.ArkUI';
-import { pasteboard } from '@kit.BasicServicesKit';
 import { DownloadEngine, DownloadTask, TaskStatus } from '../download/DownloadEngine';
 import { SettingsStore } from '../common/SettingsStore';
 import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
@@ -185,12 +184,27 @@ export struct DownloadView {
           Text(`⚡ ${DownloadEngine.formatSpeed(DownloadEngine.get().speedOf(task.id))}`)
             .fontSize(11)
             .fontColor($r('app.color.brand_primary_dark'))
+            .layoutWeight(1)
+        } else {
+          Blank().layoutWeight(1)
         }
-        Blank()
+
+        // 删除先弹确认：误触一次就要重下几百 MB，代价太大
+        Button('删除')
+          .fontSize(12)
+          .height(30)
+          .backgroundColor(AppTheme.dangerBg(this.isDark))
+          .fontColor($r('app.color.danger'))
+          .borderRadius(8)
+          .onClick(() => {
+            this.confirmDelete(task);
+          })
+
         if (task.status === TaskStatus.DOWNLOADING || task.status === TaskStatus.QUEUED) {
           Button('暂停')
-            .fontSize(12)
-            .height(28)
+            .fontSize(13)
+            .height(30)
+            .padding({ left: 16, right: 16 })
             .backgroundColor(AppTheme.chipBg(this.isDark))
             .fontColor(AppTheme.textPrimary(this.isDark))
             .borderRadius(8)
@@ -199,37 +213,20 @@ export struct DownloadView {
               this.refresh();
             })
         }
-        if (task.status === TaskStatus.PAUSED || task.status === TaskStatus.FAILED) {
+        if (task.status === TaskStatus.PAUSED || task.status === TaskStatus.FAILED ||
+          task.status === TaskStatus.QUEUED) {
           Button(task.status === TaskStatus.FAILED ? '重试' : '继续')
-            .fontSize(12)
-            .height(28)
+            .fontSize(13)
+            .height(30)
+            .padding({ left: 18, right: 18 })
             .backgroundColor($r('app.color.brand_primary'))
+            .fontColor(Color.White)
             .borderRadius(8)
             .onClick(() => {
               DownloadEngine.get().start(task.id);
               this.refresh();
             })
         }
-        Button('直链')
-          .fontSize(12)
-          .height(28)
-          .backgroundColor(AppTheme.chipBg(this.isDark))
-          .fontColor(AppTheme.textPrimary(this.isDark))
-          .borderRadius(8)
-          .onClick(() => {
-            this.copyLink(task);
-          })
-        Button('删除')
-          .fontSize(12)
-          .height(28)
-          .backgroundColor(AppTheme.dangerBg(this.isDark))
-          .fontColor($r('app.color.danger'))
-          .borderRadius(8)
-          .onClick(() => {
-            DownloadEngine.get().remove(task.id, true);
-            this.refresh();
-            promptAction.showToast({ message: '任务已删除' });
-          })
       }
       .width('100%')
     }
@@ -239,16 +236,24 @@ export struct DownloadView {
     .borderRadius(16)
   }
 
-  /** 复制任务直链：用来在手机浏览器里对照验证「是 App 网络层问题还是 CDN/账号问题」 */
-  private async copyLink(task: DownloadTask): Promise<void> {
-    try {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, task.url);
-      await pasteboard.getSystemPasteboard().setData(data);
-      promptAction.showToast({ message: '直链已复制（含签名，请勿外传）' });
-    } catch (e) {
-      const err = e as Error;
-      promptAction.showToast({ message: `复制失败：${err.message}` });
-    }
+  /** 删除前二次确认，避免手滑重下大文件 */
+  private confirmDelete(task: DownloadTask): void {
+    promptAction.showDialog({
+      title: '删除任务',
+      message: `确定要删除「${task.name}」吗？已下载的文件会一并清除。`,
+      buttons: [
+        { text: '取消', color: AppTheme.textSecondary(this.isDark) },
+        { text: '删除', color: $r('app.color.danger') }
+      ]
+    }).then((data) => {
+      if (data.index === 1) {
+        DownloadEngine.get().remove(task.id, true);
+        this.refresh();
+        promptAction.showToast({ message: '任务已删除' });
+      }
+    }).catch(() => {
+      // 用户点外部关闭，不处理
+    });
   }
 
   private statusEmoji(task: DownloadTask): string {

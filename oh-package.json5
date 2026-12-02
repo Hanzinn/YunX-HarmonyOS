@@ -1,7 +1,7 @@
 {
   "modelVersion": "6.1.0",
   "name": "yunx-harmonyos",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "description": "云析 YunX 鸿蒙版 —— 网盘 / 视频分享链接解析与高速下载",
   "dependencies": {},
   "devDependencies": {}
