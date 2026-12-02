@@ -26,7 +26,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.0` / `versionCode 1000000` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.1` / `versionCode 1000001` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -241,6 +241,8 @@ curl.exe -sS --max-time 300 -X POST `
 
 ### 4.3 平台差异陷阱（改代码前必读）
 
+- **`JSON.parse` 后的 `as` 断言不做运行时类型转换**：123 的 `FileId` / `Size` 是数字，`115` 的 `fc` / `s` 可能是字符串。所有响应字段必须过 `text()` / `num()` 兜底，禁止直接对断言结果调 `.trim()` / `.split()`——1.0.0 的 `undefined is not callable` 就是这么来的（详见 `docs/移植说明.md` §10）。
+- **登录态不等于 Cookie**：123 与迅雷的令牌在 `localStorage`，139 的令牌跨两个域，见 `docs/移植说明.md` §9 与 `common/LoginProfiles.ets`；不要再用「抓到 Cookie 就算登录」的判定。
 - **`pwdId` 是不透明串**：123 / 蓝奏 / 迅雷 / 115 / 光鸭把「提取码 / 分享者 UID / 分享链接」编码进 `pwdId`（形如 `a|b`）。UI 只能原样透传，**不得解析或重组**。
 - **夸克 / UC 的 `fids_token` 存在类静态缓存**里（`shareId|fid`），必须先调过 `resolveShare` / `listDir` 才能取链。
 - **HTTP 层没有拦截器**：UA / Referer / Cookie / 平台签名头必须在每个平台实现里显式写入，改 `HttpClient` 默认头会影响所有平台。
@@ -264,6 +266,7 @@ curl.exe -sS --max-time 300 -X POST `
 | 版本 | 日期 | 类型 | 变更内容 |
 | :--- | :--- | :--- | :--- |
 | v1.0.0 | 2026-12-02 | release | 首版移植上传：10 个网盘（夸克 / UC / 123 / 百度 / 迅雷 / 115 / 139 / 光鸭 / 蓝奏 / 蓝奏优享）+ 7 个视频平台（抖音 / B 站 / 小红书 / 快手 / AcFun / 微博 / Pixiv）分享链接解析，Range 分片并发下载引擎；建立本协作规范与 Releases 发版流程 |
+| v1.0.1 | 2026-12-02 | fix | 真机反馈修复：123 点「打开」目录抛 `undefined is not callable`（`FileId` 为数字未转字符串）、网盘登录「假成功」（改用桌面 UA + DOM Storage + 按平台读取 Cookie/localStorage 令牌 + `checkLogin` 校验）、剪贴板缺 `READ_PASTEBOARD` 权限、重启后下载任务方法丢失、图集文件名互相覆盖、视频整段文案被当 URL；补 123/百度/139 直链下载头 |
 
 ---
 

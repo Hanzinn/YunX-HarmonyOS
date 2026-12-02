@@ -1,4 +1,4 @@
-﻿/*
+/*
  * YunX (云析) 鸿蒙版 - 设置页
  * Copyright (C) 2026 CYQawa  (AGPL-3.0)
  */
@@ -133,9 +133,7 @@ export struct SettingsView {
   @Builder
   loginSheetContent() {
     LoginSheet({
-      sheetTitle: `登录${platformDisplayName(this.loginPlatform)}`,
-      loginUrl: PlatformRegistry.loginUrlOf(this.loginPlatform),
-      cookieDomain: PlatformRegistry.cookieDomainOf(this.loginPlatform),
+      platform: this.loginPlatform,
       onSaved: (cookie: string) => {
         SettingsStore.get().setCookie(this.loginPlatform, cookie);
         this.cookieVersion++;

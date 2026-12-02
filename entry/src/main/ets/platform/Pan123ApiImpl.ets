@@ -209,7 +209,7 @@ export class Pan123Api implements NetdiskApi {
       if (data === undefined || data === null) {
         return false;
       }
-      return Pan123Api.text(data.Nickname).length > 0 || Pan123Api.int(data.SpaceUsed, -1) >= 0;
+      return Pan123Api.text(data.Nickname).length > 0;
     } catch (e) {
       const err = e as Error;
       Log.warn(`校验 123 云盘登录态失败: ${err.message}`);
@@ -336,7 +336,8 @@ export class Pan123Api implements NetdiskApi {
     const entry: DownloadEntry = DownloadEntry.of('', url, ref.size);
     const headers: Record<string, string> = {};
     headers['Referer'] = Pan123Constants.DOWNLOAD_REFERER;
-    headers['User-Agent'] = Pan123Constants.DART_UA;
+    // 下载用浏览器 UA（Dart UA 只用于内部接口探测，用到 CDN 上会被判非预期客户端）
+    headers['User-Agent'] = Pan123Constants.WEB_UA;
     entry.headers = headers;
     return entry;
   }
@@ -371,7 +372,8 @@ export class Pan123Api implements NetdiskApi {
     if (data === undefined || data === null) {
       return out;
     }
-    if (data.Expired === true) {
+    // Expired 有时下发字符串 "true"（org.json 的 optBoolean 会兼容，这里自己兼容）
+    if (data.Expired === true || Pan123Api.text(data.Expired).toLowerCase() === 'true') {
       throw new Error('分享已过期或被分享者取消');
     }
     out.files = Pan123Api.parseInfoList(data.InfoList);
@@ -751,7 +753,7 @@ export class Pan123Api implements NetdiskApi {
 
   /** pwdId → 会话（`<shareKey>|<提取码>`；没有分隔符时按只传了提取码兼容） */
   private static decodePwdId(pwdId: string, shareId: string): Pan123Session {
-    const raw: string = pwdId.trim();
+    const raw: string = `${pwdId}`.trim();
     const session = new Pan123Session();
     const idx: number = raw.indexOf('|');
     if (idx >= 0) {
@@ -761,21 +763,21 @@ export class Pan123Api implements NetdiskApi {
       session.pwd = raw;
     }
     if (session.shareKey.length === 0) {
-      session.shareKey = shareId.trim();
+      session.shareKey = `${shareId}`.trim();
     }
     return session;
   }
 
   /** 目录导航参数 → 数值 FileId（去掉编码在 fid 里的下载元信息） */
   private static rawFileId(fid: string): string {
-    const raw: string = fid.trim();
+    const raw: string = `${fid}`.trim();
     const idx: number = raw.indexOf('|');
     return idx >= 0 ? raw.substring(0, idx) : raw;
   }
 
   /** 文件 fid → 下载引用（`FileId|Size|S3KeyFlag|Etag`） */
   private static decodeFid(fid: string): Pan123FileRef {
-    const parts: string[] = fid.trim().split('|');
+    const parts: string[] = `${fid}`.trim().split('|');
     const ref = new Pan123FileRef();
     ref.fileId = parts.length > 0 ? parts[0].trim() : '';
     ref.size = parts.length > 1 ? Pan123Api.int(parts[1], 0) : 0;
@@ -802,13 +804,25 @@ export class Pan123Api implements NetdiskApi {
     return out;
   }
 
-  /** 取字符串字段；缺失 / JSON null / "null" 一律当空串（对齐 org.json optString 的坑） */
-  private static text(value: string | null | undefined): string {
+  /**
+   * 取字符串字段；缺失 / JSON null / "null" 一律当空串（对齐 org.json optString 的坑）。
+   *
+   * ⚠️ 必须把 number / boolean 也转成字符串：123 的 `FileId`、`Size` 在响应里是**数字**，
+   * ArkTS 的 `as` 断言不会做运行时转换，直接把 number 当 string 用，后面一调
+   * `.trim()` / `.split()` 就会抛 `undefined is not callable`（真机点「打开」目录时崩的就是这里）。
+   */
+  private static text(value: string | number | boolean | null | undefined): string {
     if (value === undefined || value === null) {
       return '';
     }
+    if (typeof value === 'number') {
+      return Number.isNaN(value) ? '' : `${value}`;
+    }
+    if (typeof value === 'boolean') {
+      return value ? 'true' : 'false';
+    }
     const s: string = value;
-    return s === 'null' ? '' : s;
+    return s === 'null' || s === 'undefined' ? '' : s;
   }
 
   /** 取整数字段（兼容字符串数字；解析不了给 fallback） */

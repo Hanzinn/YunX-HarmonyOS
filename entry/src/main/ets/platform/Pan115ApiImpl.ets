@@ -31,8 +31,20 @@ function strOr(value: string | undefined, fallback: string): string {
   return value === undefined || value === null ? fallback : value;
 }
 
-function numOr(value: number | undefined, fallback: number): number {
-  return value === undefined || value === null ? fallback : value;
+function numOr(value: number | string | undefined, fallback: number): number {
+  if (value === undefined || value === null) {
+    return fallback;
+  }
+  if (typeof value === 'number') {
+    return Number.isNaN(value) ? fallback : value;
+  }
+  // 115 的 fc / s / coSize 也会下发字符串，直接当数字用会把目录判成文件
+  const text: string = `${value}`.trim();
+  if (text.length === 0) {
+    return fallback;
+  }
+  const parsed: number = Number.parseInt(text, 10);
+  return Number.isNaN(parsed) ? fallback : parsed;
 }
 
 /** 115 里 `fs` / `file_size` 有时是字符串有时是数字 */
@@ -696,8 +708,8 @@ interface Pan115SnapItem {
   fid?: string;
   cid?: string;
   n?: string;
-  s?: number;
-  fc?: number;
+  s?: number | string;
+  fc?: number | string;
   t?: string;
   pid?: string;
 }

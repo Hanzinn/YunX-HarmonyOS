@@ -1,9 +1,10 @@
-﻿/*
+/*
  * YunX (云析) 鸿蒙版 - 解析页
  * Copyright (C) 2026 CYQawa  (AGPL-3.0)
  */
 
 import { pasteboard } from '@kit.BasicServicesKit';
+import { abilityAccessCtrl, common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
 import { Log } from '../common/Log';
 import { SettingsStore } from '../common/SettingsStore';
@@ -94,9 +95,7 @@ export struct ResolveView {
   @Builder
   loginSheetBuilder() {
     LoginSheet({
-      sheetTitle: `登录${platformDisplayName(this.loginPlatform)}`,
-      loginUrl: PlatformRegistry.loginUrlOf(this.loginPlatform),
-      cookieDomain: PlatformRegistry.cookieDomainOf(this.loginPlatform),
+      platform: this.loginPlatform,
       onSaved: (cookie: string) => {
         SettingsStore.get().setCookie(this.loginPlatform, cookie);
         this.needLogin = false;
@@ -426,7 +425,7 @@ export struct ResolveView {
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
 
       if (this.video !== null) {
-        ForEach(this.video.medias, (media: VideoMedia) => {
+        ForEach(this.video.medias, (media: VideoMedia, index: number) => {
           Row({ space: 10 }) {
             Text(media.kind === 'audio' ? '🎵' : '🎬')
               .fontSize(16)
@@ -440,7 +439,7 @@ export struct ResolveView {
               .backgroundColor($r('app.color.brand_primary'))
               .borderRadius(8)
               .onClick(() => {
-                this.downloadMedia(media);
+                this.downloadMedia(media, index);
               })
           }
           .width('100%')
@@ -461,7 +460,7 @@ export struct ResolveView {
               .fontColor(AppTheme.textPrimary(this.isDark))
               .borderRadius(8)
               .onClick(() => {
-                this.downloadMedia(media);
+                this.downloadMedia(media, index);
               })
           }
           .width('100%')
@@ -477,7 +476,7 @@ export struct ResolveView {
   @Builder
   platformGrid() {
     Column({ space: 10 }) {
-      Text('支持的平台')
+      Text('支持的平台（点击图标登录）')
         .fontSize(12)
         .fontWeight(FontWeight.Medium)
         .fontColor(AppTheme.textSecondary(this.isDark))
@@ -493,11 +492,20 @@ export struct ResolveView {
             Text(platformDisplayName(p))
               .fontSize(11)
               .fontColor(AppTheme.textPrimary(this.isDark))
+            if (SettingsStore.get().getCookie(p).length > 0) {
+              Circle({ width: 5, height: 5 })
+                .fill($r('app.color.success'))
+            }
           }
           .padding({ left: 10, right: 10, top: 7, bottom: 7 })
           .margin({ right: 6, bottom: 6 })
           .backgroundColor(AppTheme.cardBg(this.isDark))
           .borderRadius(20)
+          .onClick(() => {
+            // 点平台芯片直接进登录页：登录入口不再只藏在报错横幅和设置页里
+            this.loginPlatform = p;
+            this.showLogin = true;
+          })
         }, (p: SharePlatform) => p)
       }
       .width('100%')
@@ -523,6 +531,20 @@ export struct ResolveView {
 
   private toast(msg: string): void {
     promptAction.showToast({ message: msg });
+  }
+
+  /** 申请剪贴板读权限（ohos.permission.READ_PASTEBOARD 是 user_grant） */
+  private async ensurePasteboardPermission(): Promise<boolean> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const manager = abilityAccessCtrl.createAtManager();
+      const result = await manager.requestPermissionsFromUser(ctx, ['ohos.permission.READ_PASTEBOARD']);
+      return result.authResults.length > 0 && result.authResults[0] === 0;
+    } catch (e) {
+      const err = e as Error;
+      Log.warn(`申请剪贴板权限失败：${err.message}`);
+      return false;
+    }
   }
 
   private reset(): void {
@@ -552,6 +574,12 @@ export struct ResolveView {
 
   private async pasteFromClipboard(): Promise<void> {
     try {
+      // 鸿蒙 API 12 起读剪贴板需要 READ_PASTEBOARD 运行时授权，未授权直接读会失败
+      const granted: boolean = await this.ensurePasteboardPermission();
+      if (!granted) {
+        this.toast('未获得剪贴板权限，请允许后重试');
+        return;
+      }
       const board = pasteboard.getSystemPasteboard();
       const data = await board.getData();
       const text = data.getPrimaryText();
@@ -608,7 +636,9 @@ export struct ResolveView {
         await this.openShare(share);
         return;
       }
-      const parser = VideoRegistry.parserFor(this.input);
+      // 视频站必须用**抠出来的 URL**去请求：整段分享文案（含中文、空格）直接当 URL 会请求失败
+      const videoUrl: string = ShareLinkParser.extractUrl(this.input);
+      const parser = VideoRegistry.parserFor(videoUrl.length > 0 ? videoUrl : this.input);
       if (parser === null) {
         this.statusText = '这条链接还不在支持范围内';
         this.statusIsError = true;
@@ -616,7 +646,7 @@ export struct ResolveView {
       }
       this.statusText = '正在解析视频…';
       const cookie = SettingsStore.get().getVideoCookie(parser.platform());
-      const result = await parser.parse(this.input, cookie);
+      const result = await parser.parse(videoUrl.length > 0 ? videoUrl : this.input, cookie);
       this.video = result;
       if (result.medias.length + result.images.length === 0) {
         this.statusText = '没有解析到可下载的媒体';
@@ -685,7 +715,7 @@ export struct ResolveView {
       this.statusText = '';
     } catch (e) {
       const err = e as Error;
-      this.statusText = err.message;
+      this.statusText = `读取目录失败：${err.message}`;
       this.statusIsError = true;
     } finally {
       this.busy = false;
@@ -732,20 +762,36 @@ export struct ResolveView {
       this.statusText = '';
     } catch (e) {
       const err = e as Error;
-      this.statusText = err.message;
+      this.statusText = `获取下载直链失败：${err.message}`;
       this.statusIsError = true;
     } finally {
       this.busy = false;
     }
   }
 
-  private downloadMedia(media: VideoMedia): void {
+  private downloadMedia(media: VideoMedia, index: number): void {
     const entry = new DownloadEntry();
     entry.name = this.video === null ? 'video' : this.video.title;
     entry.url = media.url;
     entry.headers = media.headers;
     entry.size = media.size;
-    this.enqueue(entry, `${entry.name}_${media.kind}`);
+    // 文件名必须带序号与扩展名：图集 N 张图共用标题会互相覆盖，只剩最后一张
+    const suffix: string = media.kind === 'audio' ? 'm4a' : (media.kind === 'video' ? 'mp4' : 'jpg');
+    this.enqueue(entry, `${entry.name}_${index + 1}.${ResolveView.extOf(media.url, suffix)}`);
+  }
+
+  /** 从直链里取扩展名，取不到用兜底值 */
+  private static extOf(url: string, fallback: string): string {
+    const clean: string = url.split('?')[0];
+    const dot: number = clean.lastIndexOf('.');
+    if (dot < 0 || dot < clean.length - 6) {
+      return fallback;
+    }
+    const ext: string = clean.substring(dot + 1).toLowerCase();
+    if (ext.length === 0 || ext.length > 5) {
+      return fallback;
+    }
+    return ext;
   }
 
   private enqueue(entry: DownloadEntry, fileName: string): void {

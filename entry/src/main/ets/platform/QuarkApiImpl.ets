@@ -532,7 +532,11 @@ export class QuarkApi implements NetdiskApi {
   }
 
   private static str(v: string | undefined): string {
-    return v === undefined ? '' : v;
+    if (v === undefined || v === null) {
+      return '';
+    }
+    // 响应里的 fid / size 可能是数字，ArkTS 的 as 断言不做运行时转换，这里统一兜底
+    return typeof v === 'string' ? v : `${v}`;
   }
 
   private static num(v: number | undefined): number {

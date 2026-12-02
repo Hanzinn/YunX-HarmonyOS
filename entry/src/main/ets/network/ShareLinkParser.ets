@@ -108,6 +108,18 @@ export class ShareLinkParser {
     return parsed === null ? null : parsed.platform;
   }
 
+  /**
+   * 从整段分享文案里抠出第一条 URL（去掉结尾的中文标点）。
+   * 视频站必须用纯 URL 发请求：整段文案带上中文/空格会被平台判成非法地址。
+   */
+  static extractUrl(text: string): string {
+    const m = URL_RE.exec(text.trim());
+    if (m === null) {
+      return '';
+    }
+    return ShareLinkParser.trimUrlTail(m[0]);
+  }
+
   private static trimUrlTail(url: string): string {
     const tail = '。，,；;)]}\'"';
     let end = url.length;

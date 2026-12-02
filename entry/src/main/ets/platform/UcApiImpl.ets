@@ -574,7 +574,11 @@ export class UcApi implements NetdiskApi {
   }
 
   private static str(v: string | undefined): string {
-    return v === undefined ? '' : v;
+    if (v === undefined || v === null) {
+      return '';
+    }
+    // 响应字段可能是数字，as 断言不做运行时转换，这里统一兜底
+    return typeof v === 'string' ? v : `${v}`;
   }
 
   private static num(v: number | undefined): number {

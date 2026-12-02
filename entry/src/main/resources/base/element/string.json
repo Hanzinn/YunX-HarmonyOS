@@ -25,6 +25,10 @@
       "value": "后台继续下载任务"
     },
     {
+      "name": "permission_pasteboard_reason",
+      "value": "读取复制的分享链接，粘贴到解析框"
+    },
+    {
       "name": "app_name",
       "value": "云析"
     }

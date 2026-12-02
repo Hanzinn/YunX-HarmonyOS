@@ -378,8 +378,9 @@ export class BaiduApi implements NetdiskApi {
 
     const entry: DownloadEntry = DownloadEntry.of('', BaiduApi.normalizeDlink(dlink), -1);
     const headers: Record<string, string> = {};
-    headers['User-Agent'] = BaiduConstants.UA_WEB;
-    headers['Referer'] = BaiduConstants.LOGIN_URL;
+    // 直链走 appall（客户端）通道发链，下载必须用网盘客户端 UA + 同一份 Cookie；
+    // 用浏览器 UA 会被判成非预期客户端（403 / 限速），也不需要 Referer
+    headers['User-Agent'] = BaiduConstants.UA_NETDISK;
     // 直链校验依赖 BDUSS 登录态：下载时必须带同一份 Cookie
     headers['Cookie'] = trimCookie;
     entry.headers = headers;

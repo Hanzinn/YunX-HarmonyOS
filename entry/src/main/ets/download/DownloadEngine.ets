@@ -135,7 +135,42 @@ export class DownloadEngine {
     try {
       const list = JSON.parse(raw) as DownloadTask[];
       for (let i = 0; i < list.length; i++) {
-        const t = list[i];
+        const item = list[i];
+        if (item === undefined || item === null) {
+          continue;
+        }
+        // ⚠️ JSON.parse 出来的是**纯对象**，没有 DownloadTask / ChunkState 的原型，
+        // 直接 push 进去再调 t.recalc() / t.progress() 会抛 `undefined is not callable`。
+        // 这里必须逐字段重建实例。
+        const t = new DownloadTask();
+        t.id = item.id === undefined ? '' : `${item.id}`;
+        t.name = item.name === undefined ? '' : `${item.name}`;
+        t.url = item.url === undefined ? '' : `${item.url}`;
+        t.headers = item.headers === undefined ? {} : item.headers;
+        t.savePath = item.savePath === undefined ? '' : `${item.savePath}`;
+        t.totalSize = item.totalSize === undefined ? -1 : item.totalSize;
+        t.chunkSize = item.chunkSize === undefined ? 0 : item.chunkSize;
+        t.createdAt = item.createdAt === undefined ? 0 : item.createdAt;
+        t.rangeSupported = item.rangeSupported === undefined ? true : item.rangeSupported;
+        t.error = item.error === undefined ? '' : `${item.error}`;
+        t.status = item.status === undefined ? TaskStatus.PAUSED : item.status;
+        const rawChunks = item.chunks;
+        const chunks: ChunkState[] = [];
+        if (rawChunks !== undefined && rawChunks !== null) {
+          for (let j = 0; j < rawChunks.length; j++) {
+            const rc = rawChunks[j];
+            if (rc === undefined || rc === null) {
+              continue;
+            }
+            const c = new ChunkState();
+            c.index = rc.index === undefined ? j : rc.index;
+            c.start = rc.start === undefined ? 0 : rc.start;
+            c.end = rc.end === undefined ? 0 : rc.end;
+            c.done = rc.done === undefined ? 0 : rc.done;
+            chunks.push(c);
+          }
+        }
+        t.chunks = chunks;
         // 上次没跑完的任务统一置为暂停，由用户决定是否继续
         if (t.status === TaskStatus.DOWNLOADING || t.status === TaskStatus.QUEUED) {
           t.status = TaskStatus.PAUSED;

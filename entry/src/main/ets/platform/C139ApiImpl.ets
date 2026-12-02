@@ -366,6 +366,10 @@ export class C139Api implements NetdiskApi {
   private static readonly SHARE_MOBILE_UA: string =
     'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) ' +
       'Chrome/150.0.0.0 Mobile Safari/537.36';
+  /** 下载直链的 CDN 只认 PC 浏览器 UA（对齐 C139Constants.PC_UA） */
+  private static readonly PC_UA: string =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ' +
+      'Chrome/120.0.0.0 Safari/537.36';
   /** 列目录单页条数（原实现 200） */
   private static readonly PAGE_SIZE: number = 200;
   /** 翻页封顶，防服务端异常死循环 */
@@ -499,6 +503,10 @@ export class C139Api implements NetdiskApi {
     entry.name = name;
     entry.url = url;
     entry.size = C139Api.firstNumber([data.coSize, data.size], -1);
+    // 139 的 CDN 会按 UA 判客户端：必须带 PC 浏览器 UA，否则 403
+    const dlHeaders: Record<string, string> = {};
+    dlHeaders['User-Agent'] = C139Api.PC_UA;
+    entry.headers = dlHeaders;
     return entry;
   }
 
