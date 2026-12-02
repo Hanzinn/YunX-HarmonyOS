@@ -30,6 +30,8 @@ export struct DownloadView {
   @StorageProp('sys_nav_bar_height') navBarH: number = 20;
   @State tasks: DownloadTask[] = [];
   @State appeared: boolean = false;
+  /** 筛选页签：0 全部 / 1 进行中 / 2 已完成 / 3 失败 */
+  @State filterIndex: number = 0;
 
   aboutToAppear(): void {
     DownloadEngine.get().load();
@@ -79,48 +81,127 @@ export struct DownloadView {
       if (this.tasks.length === 0) {
         this.emptyState()
       } else {
-        List({ space: 10 }) {
-          // 进行中
-          if (this.activeTasks().length > 0) {
-            this.groupTitle('进行中')
-            ForEach(this.activeTasks(), (task: DownloadTask) => {
-              ListItem() {
-                this.taskCard(task)
-              }
-            }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
-          }
+        this.filterBar()
 
-          // 已完成
-          if (this.doneTasks().length > 0) {
-            this.groupTitle('已完成')
-            ForEach(this.doneTasks(), (task: DownloadTask) => {
-              ListItem() {
-                this.taskCard(task)
+        if (this.filteredTasks().length === 0) {
+          this.filteredEmptyState()
+        } else {
+          List({ space: 10 }) {
+            if (this.filterIndex === 0) {
+              // 全部：按 进行中 → 已完成 → 失败 分组
+              if (this.activeTasks().length > 0) {
+                this.groupTitle(`进行中 (${this.activeTasks().length})`)
+                ForEach(this.activeTasks(), (task: DownloadTask) => {
+                  ListItem() {
+                    this.taskCard(task)
+                  }
+                }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
               }
-            }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
-          }
 
-          // 失败
-          if (this.failedTasks().length > 0) {
-            this.groupTitle('失败')
-            ForEach(this.failedTasks(), (task: DownloadTask) => {
-              ListItem() {
-                this.taskCard(task)
+              if (this.doneTasks().length > 0) {
+                this.groupTitle(`已完成 (${this.doneTasks().length})`)
+                ForEach(this.doneTasks(), (task: DownloadTask) => {
+                  ListItem() {
+                    this.taskCard(task)
+                  }
+                }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
               }
-            }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
+
+              if (this.failedTasks().length > 0) {
+                this.groupTitle(`失败 (${this.failedTasks().length})`)
+                ForEach(this.failedTasks(), (task: DownloadTask) => {
+                  ListItem() {
+                    this.taskCard(task)
+                  }
+                }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
+              }
+            } else {
+              ForEach(this.filteredTasks(), (task: DownloadTask) => {
+                ListItem() {
+                  this.taskCard(task)
+                }
+              }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
+            }
           }
+          .width('100%')
+          .layoutWeight(1)
+          .padding({ left: 16, right: 16, top: 8, bottom: this.bottomPad() })
+          .scrollBar(BarState.Off)
+          // 列表入场：整体淡入
+          .opacity(this.appeared ? 1 : 0)
+          .animation({ duration: 260, curve: Curve.EaseOut })
         }
-        .width('100%')
-        .layoutWeight(1)
-        .padding({ left: 16, right: 16, top: 12, bottom: this.bottomPad() })
-        .scrollBar(BarState.Off)
-        // 列表入场：整体淡入
-        .opacity(this.appeared ? 1 : 0)
-        .animation({ duration: 260, curve: Curve.EaseOut })
       }
     }
     .width('100%')
     .height('100%')
+  }
+
+  private filteredTasks(): DownloadTask[] {
+    if (this.filterIndex === 1) {
+      return this.activeTasks();
+    }
+    if (this.filterIndex === 2) {
+      return this.doneTasks();
+    }
+    if (this.filterIndex === 3) {
+      return this.failedTasks();
+    }
+    return this.tasks;
+  }
+
+  @Builder
+  filterBar() {
+    Row({ space: 8 }) {
+      this.filterChip('全部', 0, this.tasks.length)
+      this.filterChip('进行中', 1, this.activeTasks().length)
+      this.filterChip('已完成', 2, this.doneTasks().length)
+      this.filterChip('失败', 3, this.failedTasks().length)
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 8, bottom: 4 })
+  }
+
+  @Builder
+  filterChip(label: string, index: number, count: number) {
+    Row({ space: 4 }) {
+      Text(label)
+        .fontSize(Type.cap)
+        .fontWeight(this.filterIndex === index ? Weight.medium : Weight.normal)
+        .fontColor(this.filterIndex === index ? Color.White : AppTheme.textSecondary(this.isDark))
+      if (count > 0) {
+        Text(`${count}`)
+          .fontSize(Type.cap)
+          .fontWeight(Weight.medium)
+          .fontColor(this.filterIndex === index ? Color.White : AppTheme.textSecondary(this.isDark))
+      }
+    }
+    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+    .backgroundColor(this.filterIndex === index ? $r('app.color.brand_primary') : AppTheme.cardBg(this.isDark))
+    .borderRadius(14)
+    .border({
+      width: 1,
+      color: this.filterIndex === index ? Color.Transparent : AppTheme.cardBorder(this.isDark)
+    })
+    .onClick(() => {
+      this.filterIndex = index;
+    })
+  }
+
+  @Builder
+  filteredEmptyState() {
+    Column({ space: 8 }) {
+      SymbolGlyph($r('sys.symbol.archivebox'))
+        .fontSize(36)
+        .fontColor([AppTheme.textSecondary(this.isDark)])
+      Text('该分类暂无任务')
+        .fontSize(Type.sub)
+        .fontColor(AppTheme.textSecondary(this.isDark))
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .justifyContent(FlexAlign.Center)
+    .padding({ bottom: this.bottomPad() })
   }
 
   /** 分组标题：小字 + 分隔线 */
@@ -173,23 +254,45 @@ export struct DownloadView {
 
   @Builder
   emptyState() {
-    Column({ space: 12 }) {
-      SymbolGlyph($r('sys.symbol.arrow_down_circle'))
-        .fontSize(44)
-        .fontColor([$r('app.color.brand_primary')])
+    Column({ space: 14 }) {
+      Column() {
+        SymbolGlyph($r('sys.symbol.arrow_down_circle'))
+          .fontSize(40)
+          .fontColor([$r('app.color.brand_primary')])
+      }
+      .width(72)
+      .height(72)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(AppTheme.brandTint(this.isDark))
+      .borderRadius(36)
+
       Text('还没有下载任务')
-        .fontSize(Type.body)
-        .fontWeight(FontWeight.Medium)
+        .fontSize(Type.head)
+        .fontWeight(Weight.strong)
         .fontColor(AppTheme.textPrimary(this.isDark))
       Text('去解析页粘贴分享链接，点「下载」直接开始')
         .fontSize(Type.sub)
         .fontColor(AppTheme.textSecondary(this.isDark))
         .textAlign(TextAlign.Center)
         .padding({ left: 32, right: 32 })
+
+      Button('去解析链接')
+        .fontSize(Type.sub)
+        .fontWeight(Weight.medium)
+        .height(38)
+        .padding({ left: 20, right: 20 })
+        .backgroundColor($r('app.color.brand_primary'))
+        .fontColor(Color.White)
+        .borderRadius(19)
+        .margin({ top: 4 })
+        .onClick(() => {
+          AppStorage.setOrCreate('tabIndex', 0);
+        })
     }
     .width('100%')
     .layoutWeight(1)
     .justifyContent(FlexAlign.Center)
+    .padding({ bottom: this.bottomPad() })
     .opacity(this.appeared ? 1 : 0)
     .animation({ duration: 260, curve: Curve.EaseOut })
   }
@@ -244,17 +347,30 @@ export struct DownloadView {
         .width('100%')
       }
 
-      // 底部行：速度 + 操作
+      // 底部行：速度 / 状态标签 + 操作
       Row({ space: 6 }) {
         if (task.status === TaskStatus.DOWNLOADING) {
-          SymbolGlyph($r('sys.symbol.bolt_fill'))
-            .fontSize(Type.sub)
-            .fontColor([$r('app.color.brand_primary')])
-          Text(DownloadEngine.formatSpeed(DownloadEngine.get().speedOf(task.id)))
-            .fontSize(Type.cap)
-            .fontColor($r('app.color.brand_primary_dark'))
-            .layoutWeight(1)
+          Row({ space: 4 }) {
+            SymbolGlyph($r('sys.symbol.bolt_fill'))
+              .fontSize(Type.cap)
+              .fontColor([$r('app.color.brand_primary')])
+            Text(DownloadEngine.formatSpeed(DownloadEngine.get().speedOf(task.id)))
+              .fontSize(Type.cap)
+              .fontWeight(Weight.medium)
+              .fontColor($r('app.color.brand_primary'))
+          }
+          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .backgroundColor(AppTheme.brandTint(this.isDark))
+          .borderRadius(8)
+          Blank().layoutWeight(1)
         } else {
+          Text(this.statusTag(task))
+            .fontSize(Type.cap)
+            .fontWeight(Weight.medium)
+            .fontColor(this.visualOf(task).color)
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .backgroundColor(this.badgeBg(task))
+            .borderRadius(8)
           Blank().layoutWeight(1)
         }
 
@@ -286,27 +402,42 @@ export struct DownloadView {
       .width('100%')
     }
     .width('100%')
-    .padding(12)
+    .padding(14)
     .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(14)
+    .borderRadius(16)
+    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+    .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
   }
 
-  /** 状态徽章：30×30 圆角底 + 16px 图标 */
+  private statusTag(task: DownloadTask): string {
+    switch (task.status) {
+      case TaskStatus.DONE:
+        return '已完成';
+      case TaskStatus.PAUSED:
+        return '已暂停';
+      case TaskStatus.FAILED:
+        return '失败';
+      default:
+        return '等待中';
+    }
+  }
+
+  /** 状态徽章：36×36 圆角底 + 16px 图标 */
   @Builder
   statusBadge(task: DownloadTask) {
     Column() {
       SymbolGlyph(this.visualOf(task).icon)
-        .fontSize(Type.body)
+        .fontSize(Type.head)
         .fontColor([this.visualOf(task).color])
     }
-    .width(30)
-    .height(30)
+    .width(36)
+    .height(36)
     .justifyContent(FlexAlign.Center)
     .backgroundColor(this.badgeBg(task))
-    .borderRadius(9)
+    .borderRadius(10)
   }
 
-  /** 图标化次操作：28×28 圆角按钮 + 提示 */
+  /** 图标化次操作：32×32 圆角按钮 + 提示 */
   @Builder
   iconAction(icon: Resource, tip: string, onTap: () => void, danger: boolean = false,
     primary: boolean = false) {
@@ -317,11 +448,11 @@ export struct DownloadView {
           primary ? $r('app.color.brand_primary') : (danger ? $r('app.color.danger') : AppTheme.textSecondary(this.isDark))
         ])
     }
-    .width(28)
-    .height(28)
+    .width(32)
+    .height(32)
     .justifyContent(FlexAlign.Center)
-    .backgroundColor(danger ? AppTheme.dangerBg(this.isDark) : AppTheme.chipBg(this.isDark))
-    .borderRadius(8)
+    .backgroundColor(danger ? AppTheme.dangerBg(this.isDark) : (primary ? AppTheme.brandTint(this.isDark) : AppTheme.chipBg(this.isDark)))
+    .borderRadius(9)
     .onClick(() => {
       onTap();
     })

@@ -30,6 +30,8 @@ export class SettingsStore {
   proxyPort: number = 0;
   /** 复制分享链接回调提示 */
   clipboardDetect: boolean = true;
+  /** 外观主题：system / light / dark */
+  themeMode: string = 'system';
 
   static get(): SettingsStore {
     if (SettingsStore.instance === null) {
@@ -54,6 +56,10 @@ export class SettingsStore {
     this.proxyHost = this.store.getSync('proxy_host', '') as string;
     this.proxyPort = this.store.getSync('proxy_port', 0) as number;
     this.clipboardDetect = this.store.getSync('clipboard_detect', true) as boolean;
+    this.themeMode = this.store.getSync('theme_mode', 'system') as string;
+    if (this.themeMode !== 'light' && this.themeMode !== 'dark' && this.themeMode !== 'system') {
+      this.themeMode = 'system';
+    }
     if (this.concurrency < 1) {
       this.concurrency = 1;
     }
@@ -73,6 +79,7 @@ export class SettingsStore {
     s.putSync('proxy_host', this.proxyHost);
     s.putSync('proxy_port', this.proxyPort);
     s.putSync('clipboard_detect', this.clipboardDetect);
+    s.putSync('theme_mode', this.themeMode);
     s.flush();
   }
 

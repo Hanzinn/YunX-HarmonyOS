@@ -23,6 +23,9 @@ struct AccountsPage {
   @State cookieVersion: number = 0;
   @State showLogin: boolean = false;
   @State loginPlatform: SharePlatform = SharePlatform.QUARK;
+  @State showVideoCookie: boolean = false;
+  @State editingVideoPlatform: VideoPlatform = VideoPlatform.BILIBILI;
+  @State videoCookieInput: string = '';
 
   build() {
     Column() {
@@ -42,26 +45,41 @@ struct AccountsPage {
     .width('100%')
     .height('100%')
     .backgroundColor(AppTheme.pageBg(this.isDark))
-    .bindSheet(this.showLogin, this.loginSheetBuilder(), {
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .bindSheet(this.showLogin || this.showVideoCookie, this.sheetBuilder(), {
       height: SheetSize.LARGE,
       dragBar: true,
-      backgroundColor: AppTheme.cardBg(this.isDark)
+      backgroundColor: AppTheme.cardBg(this.isDark),
+      onDisappear: () => {
+        this.showLogin = false;
+        this.showVideoCookie = false;
+      }
     })
+  }
+
+  @Builder
+  sheetBuilder() {
+    if (this.showLogin) {
+      this.loginSheetBuilder()
+    } else {
+      this.videoCookieSheet()
+    }
   }
 
   @Builder
   header() {
     Column() {
       Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
-      Row({ space: 6 }) {
+      Row({ space: 10 }) {
         Button() {
           SymbolGlyph($r('sys.symbol.chevron_left'))
-            .fontSize(18)
+            .fontSize(Type.head)
             .fontColor([AppTheme.textPrimary(this.isDark)])
         }
-        .width(32)
-        .height(32)
-        .backgroundColor(Color.Transparent)
+        .width(34)
+        .height(34)
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .borderRadius(10)
         .onClick(() => {
           router.back();
         })
@@ -72,7 +90,7 @@ struct AccountsPage {
       }
       .width('100%')
       .height(48)
-      .padding({ left: 8, right: 16 })
+      .padding({ left: 16, right: 16 })
     }
     .width('100%')
   }
@@ -118,19 +136,28 @@ struct AccountsPage {
         ForEach(PlatformRegistry.allPlatforms(), (p: SharePlatform, index: number) => {
           Row({ space: 12 }) {
             Image(platformLogo(p))
-              .width(30)
-              .height(30)
-              .borderRadius(8)
+              .width(32)
+              .height(32)
+              .borderRadius(9)
             Text(platformDisplayName(p))
               .fontSize(Type.body)
               .fontColor(AppTheme.textPrimary(this.isDark))
               .layoutWeight(1)
-            Text(SettingsStore.get().getCookie(p).length > 0 ? '已登录' : '未登录')
-              .fontSize(Type.cap)
-              .fontColor(SettingsStore.get().getCookie(p).length > 0
-                ? $r('app.color.success') : AppTheme.textSecondary(this.isDark))
+            if (SettingsStore.get().getCookie(p).length > 0) {
+              Text('已登录')
+                .fontSize(Type.cap)
+                .fontWeight(Weight.medium)
+                .fontColor($r('app.color.success'))
+                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                .backgroundColor(AppTheme.successBg(this.isDark))
+                .borderRadius(10)
+            } else {
+              Text('未登录')
+                .fontSize(Type.cap)
+                .fontColor(AppTheme.textSecondary(this.isDark))
+            }
             SymbolGlyph($r('sys.symbol.chevron_right'))
-              .fontSize(13)
+              .fontSize(Type.sub)
               .fontColor([AppTheme.textSecondary(this.isDark)])
           }
           .width('100%')
@@ -141,13 +168,15 @@ struct AccountsPage {
           })
 
           if (index < PlatformRegistry.allPlatforms().length - 1) {
-            Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 56 })
+            Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 58 })
           }
         }, (p: SharePlatform) => `${p}_${this.cookieVersion}`)
       }
       .width('100%')
       .backgroundColor(AppTheme.cardBg(this.isDark))
-      .borderRadius(14)
+      .borderRadius(16)
+      .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+      .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
       .clip(true)
     }
     .width('100%')
@@ -175,32 +204,138 @@ struct AccountsPage {
         ForEach(this.videoPlatforms(), (p: VideoPlatform, index: number) => {
           Row({ space: 12 }) {
             Image(this.videoIcon(p))
-              .width(30)
-              .height(30)
-              .borderRadius(8)
+              .width(32)
+              .height(32)
+              .borderRadius(9)
             Text(videoPlatformDisplayName(p))
               .fontSize(Type.body)
               .fontColor(AppTheme.textPrimary(this.isDark))
               .layoutWeight(1)
-            Text(SettingsStore.get().getVideoCookie(p).length > 0 ? '已设置' : '未设置')
-              .fontSize(Type.cap)
-              .fontColor(SettingsStore.get().getVideoCookie(p).length > 0
-                ? $r('app.color.success') : AppTheme.textSecondary(this.isDark))
+            if (SettingsStore.get().getVideoCookie(p).length > 0) {
+              Text('已设置')
+                .fontSize(Type.cap)
+                .fontWeight(Weight.medium)
+                .fontColor($r('app.color.success'))
+                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                .backgroundColor(AppTheme.successBg(this.isDark))
+                .borderRadius(10)
+            } else {
+              Text('未设置')
+                .fontSize(Type.cap)
+                .fontColor(AppTheme.textSecondary(this.isDark))
+            }
+            SymbolGlyph($r('sys.symbol.chevron_right'))
+              .fontSize(Type.sub)
+              .fontColor([AppTheme.textSecondary(this.isDark)])
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+          .onClick(() => {
+            this.editingVideoPlatform = p;
+            this.videoCookieInput = SettingsStore.get().getVideoCookie(p);
+            this.showVideoCookie = true;
+          })
 
           if (index < this.videoPlatforms().length - 1) {
-            Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 56 })
+            Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 58 })
           }
         }, (p: VideoPlatform) => `${p}_${this.cookieVersion}`)
       }
       .width('100%')
       .backgroundColor(AppTheme.cardBg(this.isDark))
-      .borderRadius(14)
+      .borderRadius(16)
+      .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+      .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
       .clip(true)
     }
     .width('100%')
+  }
+
+  @Builder
+  videoCookieSheet() {
+    Column({ space: 14 }) {
+      Row({ space: 10 }) {
+        Image(this.videoIcon(this.editingVideoPlatform))
+          .width(26)
+          .height(26)
+          .borderRadius(7)
+        Text(`${videoPlatformDisplayName(this.editingVideoPlatform)} Cookie`)
+          .fontSize(Type.head)
+          .fontWeight(Weight.strong)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .layoutWeight(1)
+        Button() {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(Type.body)
+            .fontColor([AppTheme.textSecondary(this.isDark)])
+        }
+        .width(30)
+        .height(30)
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .borderRadius(9)
+        .onClick(() => {
+          this.showVideoCookie = false;
+        })
+      }
+      .width('100%')
+
+      Text('从浏览器开发者工具复制该站点的 Cookie 请求头粘贴到下方，用于高清画质或登录态解析。')
+        .fontSize(Type.cap)
+        .fontColor(AppTheme.textSecondary(this.isDark))
+        .width('100%')
+
+      TextArea({ text: this.videoCookieInput, placeholder: '粘贴 Cookie 字符串（留空保存即清除）' })
+        .height(140)
+        .backgroundColor(AppTheme.inputBg(this.isDark))
+        .borderRadius(12)
+        .border({ width: 1, color: AppTheme.divider(this.isDark) })
+        .fontSize(Type.sub)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .placeholderColor(AppTheme.textSecondary(this.isDark))
+        .padding(12)
+        .onChange((val: string) => {
+          this.videoCookieInput = val;
+        })
+
+      Row({ space: 10 }) {
+        Button('清除')
+          .fontSize(Type.body)
+          .height(42)
+          .padding({ left: 18, right: 18 })
+          .backgroundColor(AppTheme.dangerBg(this.isDark))
+          .fontColor($r('app.color.danger'))
+          .borderRadius(12)
+          .onClick(() => {
+            SettingsStore.get().setVideoCookie(this.editingVideoPlatform, '');
+            this.cookieVersion++;
+            const v = (AppStorage.get<number>('accountVersion') ?? 0) + 1;
+            AppStorage.setOrCreate('accountVersion', v);
+            this.showVideoCookie = false;
+            promptAction.showToast({ message: '已清除 Cookie' });
+          })
+
+        Button('保存')
+          .fontSize(Type.body)
+          .fontWeight(Weight.medium)
+          .height(42)
+          .backgroundColor($r('app.color.brand_primary'))
+          .fontColor(Color.White)
+          .borderRadius(12)
+          .layoutWeight(1)
+          .onClick(() => {
+            const trimmed = this.videoCookieInput.trim();
+            SettingsStore.get().setVideoCookie(this.editingVideoPlatform, trimmed);
+            this.cookieVersion++;
+            const v = (AppStorage.get<number>('accountVersion') ?? 0) + 1;
+            AppStorage.setOrCreate('accountVersion', v);
+            this.showVideoCookie = false;
+            promptAction.showToast({ message: trimmed.length > 0 ? 'Cookie 已保存' : '已清除 Cookie' });
+          })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 16, bottom: 24 })
   }
 
   // ---------- 数据 ----------

@@ -5,7 +5,7 @@ import { Log } from '../common/Log';
 import { SettingsStore } from '../common/SettingsStore';
 import { HttpClient } from '../network/HttpClient';
 import { DownloadEngine } from '../download/DownloadEngine';
-import { applyAvoidAreas, applySystemBars, measureAvoidAreas, setDarkMode } from '../common/SystemBar';
+import { applyAvoidAreas, applySystemBars, measureAvoidAreas, resolveThemeDark, setDarkMode } from '../common/SystemBar';
 
 export default class EntryAbility extends UIAbility {
   // 主窗口句柄：退后台瞬间需要同步改系统栏，getLastWindow 是异步的，创建阶段就缓存引用
@@ -22,7 +22,9 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
-    const isDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    const sysDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    AppStorage.setOrCreate('sys_color_mode_dark', sysDark);
+    const isDark = resolveThemeDark(SettingsStore.get().themeMode, sysDark);
     setDarkMode(isDark);
     // 优先同步拿到主窗口：窗口底色必须在 loadContent 之前就设为不透明
     try {
@@ -64,7 +66,9 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     // 回前台时重设系统栏，避免被系统沿用其它应用的配色
-    const isDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    const sysDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    AppStorage.setOrCreate('sys_color_mode_dark', sysDark);
+    const isDark = resolveThemeDark(SettingsStore.get().themeMode, sysDark);
     setDarkMode(isDark);
     try {
       window.getLastWindow(this.context).then((win: window.Window) => {

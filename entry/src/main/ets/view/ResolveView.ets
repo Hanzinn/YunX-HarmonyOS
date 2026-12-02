@@ -36,6 +36,8 @@ export struct ResolveView {
   @StorageProp('isDarkMode') isDark: boolean = false;
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
   @StorageProp('sys_nav_bar_height') navBarH: number = 20;
+  @StorageProp('downloadTick') downloadTick: number = 0;
+  @StorageLink('accountVersion') accountVersion: number = 0;
   @State input: string = '';
   @State busy: boolean = false;
   /** 状态文案只用于内部判断；对外一律走 toast，不再占用页面布局 */
@@ -65,8 +67,11 @@ export struct ResolveView {
     Column() {
       this.header()
       Scroll() {
-        Column({ space: 12 }) {
+        Column({ space: 14 }) {
           this.inputCard()
+          if (this.needLogin) {
+            this.loginBanner()
+          }
           // 解析结果已拿到但弹窗被关掉时，留一个入口重新打开
           if (this.detail !== null && this.files.length > 0 && !this.showFiles) {
             this.reopenBanner()
@@ -132,9 +137,10 @@ export struct ResolveView {
         })
     }
     .width('100%')
-    .padding({ left: 14, right: 10, top: 8, bottom: 8 })
+    .padding({ left: 14, right: 10, top: 10, bottom: 10 })
     .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(12)
+    .borderRadius(14)
+    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
   }
 
   /** 状态文案一变就弹 toast：进度提示不占布局，也不再遮挡内容 */
@@ -155,6 +161,7 @@ export struct ResolveView {
       platform: this.loginPlatform,
       onSaved: (cookie: string) => {
         SettingsStore.get().setCookie(this.loginPlatform, cookie);
+        this.accountVersion = (AppStorage.get<number>('accountVersion') ?? 0) + 1;
         this.needLogin = false;
         this.showLogin = false;
         this.toast('登录信息已保存');
@@ -173,25 +180,31 @@ export struct ResolveView {
         Column({ space: 1 }) {
           Text('云析')
             .fontSize(Type.display)
-            .fontWeight(FontWeight.Bold)
+            .fontWeight(Weight.strong)
             .fontColor(AppTheme.textPrimary(this.isDark))
-          Text('粘贴链接 · 高速下载')
+          Text('网盘直链 · 视频图集解析')
             .fontSize(Type.cap)
             .fontColor(AppTheme.textSecondary(this.isDark))
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Column({ space: 1 }) {
-          Text(`${DownloadEngine.get().downloadedCount()}`)
-            .fontSize(Type.head)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(AppTheme.textPrimary(this.isDark))
-          Text('已完成')
+        Row({ space: 6 }) {
+          SymbolGlyph($r('sys.symbol.arrow_down_circle'))
+            .fontSize(15)
+            .fontColor([$r('app.color.brand_primary')])
+          Text(`${DownloadEngine.get().downloadedCount()} 已完成`)
             .fontSize(Type.cap)
-            .fontColor(AppTheme.textSecondary(this.isDark))
+            .fontWeight(Weight.medium)
+            .fontColor(AppTheme.textPrimary(this.isDark))
         }
-        .alignItems(HorizontalAlign.End)
+        .padding({ left: 10, right: 12, top: 6, bottom: 6 })
+        .backgroundColor(AppTheme.cardBg(this.isDark))
+        .borderRadius(16)
+        .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+        .onClick(() => {
+          AppStorage.setOrCreate('tabIndex', 1);
+        })
       }
       .width('100%')
       .height(HEADER_CONTENT_HEIGHT)
@@ -204,20 +217,42 @@ export struct ResolveView {
   inputCard() {
     Column({ space: 12 }) {
       Row({ space: 8 }) {
-        SymbolGlyph($r('sys.symbol.link'))
-          .fontSize(Type.head)
-          .fontColor([$r('app.color.brand_primary')])
+        Column() {
+          SymbolGlyph($r('sys.symbol.link'))
+            .fontSize(Type.sub)
+            .fontColor([$r('app.color.brand_primary')])
+        }
+        .width(26)
+        .height(26)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(AppTheme.brandTint(this.isDark))
+        .borderRadius(8)
+
         Text('分享链接')
           .fontSize(Type.body)
-          .fontWeight(FontWeight.Medium)
+          .fontWeight(Weight.medium)
           .fontColor(AppTheme.textPrimary(this.isDark))
+          .layoutWeight(1)
+
+        if (this.recognized.length > 0) {
+          Text(this.recognized)
+            .fontSize(Type.cap)
+            .fontWeight(Weight.medium)
+            .fontColor($r('app.color.brand_primary'))
+            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            .backgroundColor(AppTheme.brandTint(this.isDark))
+            .borderRadius(12)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
       }
       .width('100%')
 
       TextArea({ text: this.input, placeholder: '粘贴网盘 / 视频分享链接，或整段分享文案' })
-        .height(100)
-        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .height(104)
+        .backgroundColor(AppTheme.inputBg(this.isDark))
         .borderRadius(12)
+        .border({ width: 1, color: AppTheme.divider(this.isDark) })
         .fontSize(Type.body)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .placeholderColor(AppTheme.textSecondary(this.isDark))
@@ -227,45 +262,71 @@ export struct ResolveView {
           this.detect(value);
         })
 
-      Row({ space: 10 }) {
-        Button('粘贴')
-          .fontSize(Type.sub)
-          .height(36)
-          .backgroundColor(AppTheme.chipBg(this.isDark))
-          .fontColor(AppTheme.textPrimary(this.isDark))
-          .borderRadius(10)
-          .onClick(() => {
-            this.pasteFromClipboard();
-          })
+      Row({ space: 8 }) {
+        Button() {
+          Row({ space: 4 }) {
+            SymbolGlyph($r('sys.symbol.doc_text'))
+              .fontSize(Type.sub)
+              .fontColor([AppTheme.textPrimary(this.isDark)])
+            Text('粘贴')
+              .fontSize(Type.sub)
+              .fontColor(AppTheme.textPrimary(this.isDark))
+          }
+        }
+        .height(40)
+        .padding({ left: 14, right: 14 })
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .borderRadius(12)
+        .onClick(() => {
+          this.pasteFromClipboard();
+        })
+
         Button('清空')
           .fontSize(Type.sub)
-          .height(36)
+          .height(40)
+          .padding({ left: 14, right: 14 })
+          .enabled(this.input.length > 0 && !this.busy)
           .backgroundColor(AppTheme.chipBg(this.isDark))
-          .fontColor(AppTheme.textSecondary(this.isDark))
-          .borderRadius(10)
+          .fontColor(this.input.length > 0 ? AppTheme.textSecondary(this.isDark) : AppTheme.divider(this.isDark))
+          .borderRadius(12)
           .onClick(() => {
             this.reset();
           })
-        Button(this.busy ? '解析中…' : '解析')
-          .fontSize(Type.body)
-          .fontWeight(FontWeight.Medium)
-          .height(40)
-          .enabled(!this.busy && this.input.length > 0)
-          .backgroundColor($r('app.color.brand_primary'))
-          .fontColor(Color.White)
-          .borderRadius(12)
-          .layoutWeight(1)
-          .onClick(() => {
-            this.doParse();
-          })
+
+        Button() {
+          Row({ space: 6 }) {
+            if (this.busy) {
+              LoadingProgress()
+                .width(16)
+                .height(16)
+                .color(Color.White)
+            } else {
+              SymbolGlyph($r('sys.symbol.magnifyingglass'))
+                .fontSize(Type.sub)
+                .fontColor([Color.White])
+            }
+            Text(this.busy ? '解析中…' : '解析')
+              .fontSize(Type.body)
+              .fontWeight(Weight.medium)
+              .fontColor(Color.White)
+          }
+        }
+        .height(40)
+        .enabled(!this.busy && this.input.length > 0)
+        .backgroundColor($r('app.color.brand_primary'))
+        .borderRadius(12)
+        .layoutWeight(1)
+        .onClick(() => {
+          this.doParse();
+        })
       }
       .width('100%')
-
-      // 识别结果放在解析后的文件卡片里，不单独占一行
     }
     .width('100%')
     .backgroundColor(AppTheme.cardBg(this.isDark))
     .borderRadius(18)
+    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+    .shadow({ radius: 16, color: AppTheme.cardShadow(this.isDark), offsetY: 4 })
     .padding(16)
     // 入场：输入卡片淡入 + 轻微上浮
     .opacity(this.cardAppeared ? 1 : 0)
@@ -404,7 +465,7 @@ export struct ResolveView {
                 .width(38)
                 .height(38)
                 .justifyContent(FlexAlign.Center)
-                .backgroundColor(AppTheme.chipBg(this.isDark))
+                .backgroundColor(item.isDir ? AppTheme.brandTint(this.isDark) : AppTheme.chipBg(this.isDark))
                 .borderRadius(10)
 
                 Column({ space: 2 }) {
@@ -523,17 +584,28 @@ export struct ResolveView {
       if (this.video !== null) {
         ForEach(this.video.medias, (media: VideoMedia, index: number) => {
           Row({ space: 10 }) {
-            Text(media.kind === 'audio' ? '🎵' : '🎬')
-              .fontSize(Type.head)
+            Column() {
+              SymbolGlyph(media.kind === 'audio' ? $r('sys.symbol.waveform') : $r('sys.symbol.play_circle_fill'))
+                .fontSize(Type.head)
+                .fontColor([$r('app.color.brand_primary')])
+            }
+            .width(34)
+            .height(34)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(AppTheme.brandTint(this.isDark))
+            .borderRadius(9)
+
             Text(media.kind === 'audio' ? '音频轨' : '视频')
-              .fontSize(Type.sub)
+              .fontSize(Type.body)
               .fontColor(AppTheme.textPrimary(this.isDark))
               .layoutWeight(1)
             Button('下载')
               .fontSize(Type.sub)
-              .height(30)
+              .height(32)
+              .padding({ left: 16, right: 16 })
               .backgroundColor($r('app.color.brand_primary'))
-              .borderRadius(8)
+              .fontColor(Color.White)
+              .borderRadius(10)
               .onClick(() => {
                 this.downloadMedia(media, index);
               })
@@ -543,18 +615,28 @@ export struct ResolveView {
 
         ForEach(this.video.images, (media: VideoMedia, index: number) => {
           Row({ space: 10 }) {
-            Text('🖼')
-              .fontSize(Type.head)
+            Column() {
+              SymbolGlyph($r('sys.symbol.camera'))
+                .fontSize(Type.head)
+                .fontColor([$r('app.color.success')])
+            }
+            .width(34)
+            .height(34)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(AppTheme.successBg(this.isDark))
+            .borderRadius(9)
+
             Text(`图 ${index + 1}`)
-              .fontSize(Type.sub)
+              .fontSize(Type.body)
               .fontColor(AppTheme.textPrimary(this.isDark))
               .layoutWeight(1)
             Button('下载')
               .fontSize(Type.sub)
-              .height(30)
+              .height(32)
+              .padding({ left: 16, right: 16 })
               .backgroundColor(AppTheme.chipBg(this.isDark))
               .fontColor(AppTheme.textPrimary(this.isDark))
-              .borderRadius(8)
+              .borderRadius(10)
               .onClick(() => {
                 this.downloadMedia(media, index);
               })
@@ -566,18 +648,27 @@ export struct ResolveView {
     .width('100%')
     .backgroundColor(AppTheme.cardBg(this.isDark))
     .borderRadius(18)
+    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+    .shadow({ radius: 14, color: AppTheme.cardShadow(this.isDark), offsetY: 3 })
     .padding(16)
   }
 
   @Builder
   platformGrid() {
     Column({ space: 10 }) {
-      Text('支持的平台')
-        .fontSize(Type.sub)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(AppTheme.textSecondary(this.isDark))
-        .width('100%')
-        .padding({ left: 4 })
+      Row() {
+        Text('支持的网盘（点击登录）')
+          .fontSize(Type.sub)
+          .fontWeight(Weight.medium)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+          .layoutWeight(1)
+        Text('10 个网盘 · 7 个视频站')
+          .fontSize(Type.cap)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+      }
+      .width('100%')
+      .padding({ left: 4, right: 4 })
+
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(PlatformRegistry.allPlatforms(), (p: SharePlatform) => {
           Row({ space: 6 }) {
@@ -588,18 +679,34 @@ export struct ResolveView {
             Text(platformDisplayName(p))
               .fontSize(Type.sub)
               .fontColor(AppTheme.textPrimary(this.isDark))
+            if (SettingsStore.get().getCookie(p).length > 0) {
+              SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
+                .fontSize(13)
+                .fontColor([$r('app.color.success')])
+            }
           }
-          .padding({ left: 10, right: 12, top: 7, bottom: 7 })
-          .margin({ right: 6, bottom: 6 })
+          .padding({ left: 10, right: 12, top: 8, bottom: 8 })
+          .margin({ right: 8, bottom: 8 })
           .backgroundColor(AppTheme.cardBg(this.isDark))
           .borderRadius(16)
+          .border({
+            width: 1,
+            color: SettingsStore.get().getCookie(p).length > 0
+              ? AppTheme.successBg(this.isDark) : AppTheme.cardBorder(this.isDark)
+          })
           .onClick(() => {
             this.loginPlatform = p;
             this.showLogin = true;
           })
-        }, (p: SharePlatform) => p)
+        }, (p: SharePlatform) => `${p}_${this.accountVersion}`)
       }
       .width('100%')
+
+      Text('视频与图集：抖音 · B 站 · 小红书 · 快手 · 微博 · AcFun · Pixiv')
+        .fontSize(Type.cap)
+        .fontColor(AppTheme.textSecondary(this.isDark))
+        .width('100%')
+        .padding({ left: 4 })
     }
     .width('100%')
     .margin({ top: 2 })

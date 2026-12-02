@@ -20,7 +20,7 @@ import { Log } from '../common/Log';
 import { LoginProfile, LoginProfiles } from '../common/LoginProfiles';
 import { AppTheme } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
-import { platformDisplayName, SharePlatform } from '../model/Platform';
+import { platformDisplayName, platformLogo, SharePlatform } from '../model/Platform';
 import { PlatformRegistry } from '../platform/PlatformRegistry';
 
 /** fetchCookie 在没有 Cookie 时抛 17100002，这个错误属于正常状态，不当失败处理 */
@@ -108,19 +108,45 @@ export struct LoginSheet {
   @Builder
   header() {
     Column({ space: 6 }) {
-      Row() {
+      Row({ space: 10 }) {
+        Image(platformLogo(this.platform))
+          .width(24)
+          .height(24)
+          .borderRadius(6)
         Text(`登录${platformDisplayName(this.platform)}`)
           .fontSize(Type.head)
-          .fontWeight(FontWeight.Medium)
+          .fontWeight(Weight.strong)
           .fontColor(AppTheme.textPrimary(this.isDark))
           .layoutWeight(1)
-        Button('关闭')
-          .fontSize(Type.body)
-          .backgroundColor(Color.Transparent)
-          .fontColor($r('app.color.brand_primary'))
+        if (this.profile.url.length > 0) {
+          Button() {
+            SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+              .fontSize(Type.body)
+              .fontColor([AppTheme.textSecondary(this.isDark)])
+          }
+          .width(30)
+          .height(30)
+          .backgroundColor(AppTheme.chipBg(this.isDark))
+          .borderRadius(9)
           .onClick(() => {
-            this.onClose();
+            try {
+              this.controller.refresh();
+            } catch (e) {
+            }
           })
+        }
+        Button() {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(Type.body)
+            .fontColor([AppTheme.textSecondary(this.isDark)])
+        }
+        .width(30)
+        .height(30)
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .borderRadius(9)
+        .onClick(() => {
+          this.onClose();
+        })
       }
       .width('100%')
 
@@ -132,7 +158,7 @@ export struct LoginSheet {
       }
     }
     .width('100%')
-    .padding({ left: 16, right: 8, top: 10, bottom: 8 })
+    .padding({ left: 16, right: 16, top: 14, bottom: 10 })
   }
 
   @Builder

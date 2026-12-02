@@ -26,7 +26,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.22` / `versionCode 1000022` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.23` / `versionCode 1000023` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -303,6 +303,7 @@ curl.exe -sS --max-time 300 -X POST `
 | v1.0.20 | 2026-12-02 | fix | 四项反馈：①设置页**删除「视频平台」分组**（与「我的」页重复），只留 外观/下载/通用；②「我的」页网盘+视频**合并到同一张卡片**（中间分隔线，两组各自可折叠）；③首页状态提示**改用 toast**（`@Watch('onStatusChange')`），彻底移除悬浮条与 Stack 包裹；④文件卡片头部改为**网盘名称做主标题**（15px 粗体，比文件名大），分享标题+目录做副标题，不再挤「· 提取码」 |
 | v1.0.21 | 2026-12-02 | fix | **设置页内容重复两遍的根因**：`sectionContent(title, body)` 把「构建 UI 的闭包」传给 `@Builder`，ArkTS 不支持这种内容回调，多次调用共用同一闭包 → 每组都渲染全部行。改为 `appearanceSection()` / `downloadSection()` / `generalSection()` 三个独立 builder，内容各自内联；并写进 AGENTS.md §3.3 作为红线 |
 | v1.0.22 | 2026-12-02 | feat | ①解析结果改 **bindSheet 弹窗**（不再往页面插卡片），网盘名 16px 粗体与文件夹标题 13px 副标题**分两行**；关掉弹窗后页面留一行「查看」入口可重开；同一组件只挂一个 bindSheet，登录/文件弹窗靠 `sheetBuilder()` 内部分流。②「我的」页重做：**账号中心卡片**（标题 + 说明 + 右侧「管理」按钮 + 两条统计行带细进度条），点管理进新二级页 `pages/AccountsPage` 看完整列表。③新增 `common/Type.ets` **六级字号体系**（22/20/16/15/13/11），全 App 统一替换，消除 9~19 之间的零散字号 |
+| v1.0.23 | 2026-12-02 | feat | 全应用视觉与交互美化：①接通真实**浅色/深色/跟随系统**主题切换（持久化至 `SettingsStore` 并同步系统栏）；②统一卡片描边/微阴影与二级页顶栏（`DebugLogPage` 去渐变改统一返回栏）；③底栏选中态柔和胶囊底色与字号对齐 `Type.cap`；④解析页新增顶部已完成跳转胶囊、实时平台识别标签、登录提示横幅渲染、视频卡片矢量图标化与网盘登录态标识；⑤下载页新增分类筛选胶囊（全部/进行中/已完成/失败）、空态跳转按钮与状态标签；⑥「我的」页彩色图标徽章；⑦账号管理页新增**视频平台 Cookie 编辑弹窗**；⑧关于页支持复制原项目/鸿蒙仓库链接 |
 
 ---
 

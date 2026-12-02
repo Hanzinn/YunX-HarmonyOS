@@ -58,6 +58,24 @@ export class AppTheme {
   static cardBg(isDark: boolean): string {
     return isDark ? '#1B2029' : '#FFFFFF';
   }
+  static cardBorder(isDark: boolean): string {
+    return isDark ? '#1AFFFFFF' : '#0D182233';
+  }
+  static cardShadow(isDark: boolean): string {
+    return isDark ? '#38000000' : '#0F182233';
+  }
+  static inputBg(isDark: boolean): string {
+    return isDark ? '#131720' : '#F6F8FC';
+  }
+  static brandTint(isDark: boolean): string {
+    return isDark ? '#1E3354' : '#EAF1FE';
+  }
+  static successBg(isDark: boolean): string {
+    return isDark ? '#143328' : '#E7F7F0';
+  }
+  static warningBg(isDark: boolean): string {
+    return isDark ? '#382914' : '#FEF3E2';
+  }
   static textPrimary(isDark: boolean): string {
     return isDark ? '#E8EBF0' : '#182233';
   }
@@ -205,4 +223,26 @@ export function setDarkMode(isDark: boolean): void {
 
 export function isDarkMode(): boolean {
   return AppStorage.get<boolean>('isDarkMode') ?? false;
+}
+
+/** 根据用户主题偏好（system/light/dark）与系统深浅色计算最终是否深色 */
+export function resolveThemeDark(mode: string, systemDark: boolean): boolean {
+  if (mode === 'dark') {
+    return true;
+  }
+  if (mode === 'light') {
+    return false;
+  }
+  return systemDark;
+}
+
+/** 立即切换并应用主题到全局状态与系统栏 */
+export function applyThemeMode(context: common.UIAbilityContext, mode: string): void {
+  const sysDark = AppStorage.get<boolean>('sys_color_mode_dark') ?? false;
+  const isDark = resolveThemeDark(mode, sysDark);
+  setDarkMode(isDark);
+  window.getLastWindow(context).then((win: window.Window) => {
+    applySystemBars(win, isDark);
+  }).catch(() => {
+  });
 }

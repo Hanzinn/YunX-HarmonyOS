@@ -10,6 +10,7 @@
 
 import { curves } from '@kit.ArkUI';
 import { AppTheme } from '../common/SystemBar';
+import { Type, Weight } from '../common/Type';
 
 /** 弹性曲线（对齐 AuraWidgets 的 AURA_TAB / AURA_PRESS） */
 const TAB_CURVE: ICurve = curves.springMotion(0.36, 0.82, 0.12);
@@ -40,21 +41,31 @@ export struct NavTabItem {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
+      // 选中态柔和胶囊底色
+      Row()
+        .width('84%')
+        .height(42)
+        .borderRadius(21)
+        .backgroundColor(this.selected ? AppTheme.brandTint(this.isDark) : Color.Transparent)
+        .opacity(this.selected ? 1 : 0)
+        .scale({ x: this.selected ? 1 : 0.85, y: this.selected ? 1 : 0.85 })
+        .animation({ curve: TAB_CURVE })
+
       Column({ space: 2 }) {
         SymbolGlyph(this.icon)
-          .fontSize(22)
-          .fontWeight(this.selected ? FontWeight.Bold : FontWeight.Medium)
+          .fontSize(21)
+          .fontWeight(this.selected ? Weight.strong : Weight.medium)
           .fontColor(this.selected ? [$r('app.color.brand_primary')] : [AppTheme.textSecondary(this.isDark)])
-          .scale({ x: this.selected ? 1.08 : 1, y: this.selected ? 1.08 : 1 })
+          .scale({ x: this.selected ? 1.06 : 1, y: this.selected ? 1.06 : 1 })
           .animation({ curve: TAB_CURVE })
           .symbolEffect(this.bounceEffect, this.bounceTrigger)
         Text(this.title)
-          .fontSize(10)
-          .fontWeight(this.selected ? FontWeight.Bold : FontWeight.Medium)
+          .fontSize(Type.cap)
+          .fontWeight(this.selected ? Weight.strong : Weight.medium)
           .fontColor(this.selected ? $r('app.color.brand_primary') : AppTheme.textSecondary(this.isDark))
       }
       .justifyContent(FlexAlign.Center)
-      .scale({ x: this.pressed ? 0.93 : 1, y: this.pressed ? 0.93 : 1 })
+      .scale({ x: this.pressed ? 0.92 : 1, y: this.pressed ? 0.92 : 1 })
       .animation({ curve: PRESS_CURVE })
       .hitTestBehavior(HitTestMode.None)
     }

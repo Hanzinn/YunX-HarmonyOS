@@ -26,9 +26,13 @@ export struct ProfileView {
   /** 登录计数放 @State：@Builder 里直接调方法不会随 StorageLink 变化刷新 */
   @State netdiskCount: number = 0;
   @State videoCount: number = 0;
+  @State appeared: boolean = false;
 
   aboutToAppear(): void {
     this.refreshCounts();
+    animateTo({ duration: 260, curve: Curve.EaseOut }, () => {
+      this.appeared = true;
+    });
   }
 
   onAccountChanged(): void {
@@ -44,12 +48,15 @@ export struct ProfileView {
     Column() {
       this.header()
       Scroll() {
-        Column({ space: 16 }) {
+        Column({ space: 14 }) {
           this.accountCenterCard()
           this.entryCard()
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 8, bottom: this.bottomPad() })
+        .opacity(this.appeared ? 1 : 0)
+        .translate({ y: this.appeared ? 0 : 10 })
+        .animation({ duration: 260, curve: Curve.EaseOut })
       }
       .layoutWeight(1)
       .scrollBar(BarState.Off)
@@ -94,16 +101,24 @@ export struct ProfileView {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Button('管理')
-          .fontSize(Type.cap)
-          .height(30)
-          .padding({ left: 14, right: 14 })
-          .backgroundColor(AppTheme.chipBg(this.isDark))
-          .fontColor($r('app.color.brand_primary'))
-          .borderRadius(15)
-          .onClick(() => {
-            router.pushUrl({ url: 'pages/AccountsPage' });
-          })
+        Button() {
+          Row({ space: 4 }) {
+            Text('管理')
+              .fontSize(Type.cap)
+              .fontWeight(Weight.medium)
+              .fontColor($r('app.color.brand_primary'))
+            SymbolGlyph($r('sys.symbol.chevron_right'))
+              .fontSize(12)
+              .fontColor([$r('app.color.brand_primary')])
+          }
+        }
+        .height(30)
+        .padding({ left: 12, right: 10 })
+        .backgroundColor(AppTheme.brandTint(this.isDark))
+        .borderRadius(15)
+        .onClick(() => {
+          router.pushUrl({ url: 'pages/AccountsPage' });
+        })
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 16, bottom: 14 })
@@ -120,7 +135,9 @@ export struct ProfileView {
     }
     .width('100%')
     .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(16)
+    .borderRadius(18)
+    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+    .shadow({ radius: 14, color: AppTheme.cardShadow(this.isDark), offsetY: 3 })
     .clip(true)
   }
 
@@ -157,37 +174,51 @@ export struct ProfileView {
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
   }
 
-  /** 设置 / 关于 / 调试日志 */
+  /** 设置 / 调试日志 / 关于 */
   @Builder
   entryCard() {
     Column() {
-      this.entryRow($r('sys.symbol.gearshape'), '设置', '外观、下载参数、剪贴板', () => {
+      this.entryRow($r('sys.symbol.gearshape_fill'), '#4C8BF5', AppTheme.brandTint(this.isDark),
+        '设置', '外观、下载并发、分片大小、剪贴板', () => {
         router.pushUrl({ url: 'pages/SettingsPage' });
       })
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 54 })
-      this.entryRow($r('sys.symbol.info_circle'), '关于', '版本信息与开源许可', () => {
-        router.pushUrl({ url: 'pages/AboutPage' });
-      })
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 54 })
-      this.entryRow($r('sys.symbol.doc_text'), '调试日志', '查看解析与下载过程，可导出', () => {
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 62 })
+      this.entryRow($r('sys.symbol.doc_text_fill'), '#D97706', AppTheme.warningBg(this.isDark),
+        '调试日志', '查看解析与下载过程，可复制或导出', () => {
         router.pushUrl({ url: 'pages/DebugLogPage' });
+      })
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 62 })
+      this.entryRow($r('sys.symbol.info_circle_fill'), '#059669', AppTheme.successBg(this.isDark),
+        '关于', '版本信息、上游对照与开源许可', () => {
+        router.pushUrl({ url: 'pages/AboutPage' });
       })
     }
     .width('100%')
     .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(16)
+    .borderRadius(18)
+    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+    .shadow({ radius: 14, color: AppTheme.cardShadow(this.isDark), offsetY: 3 })
     .clip(true)
   }
 
   @Builder
-  entryRow(icon: Resource, title: string, desc: string, onTap: () => void) {
+  entryRow(icon: Resource, iconColor: string, iconBg: string, title: string, desc: string, onTap: () => void) {
     Row({ space: 12 }) {
-      SymbolGlyph(icon)
-        .fontSize(18)
-        .fontColor([AppTheme.textPrimary(this.isDark)])
+      Column() {
+        SymbolGlyph(icon)
+          .fontSize(17)
+          .fontColor([iconColor])
+      }
+      .width(34)
+      .height(34)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(iconBg)
+      .borderRadius(10)
+
       Column({ space: 2 }) {
         Text(title)
           .fontSize(Type.body)
+          .fontWeight(Weight.medium)
           .fontColor(AppTheme.textPrimary(this.isDark))
         Text(desc)
           .fontSize(Type.cap)
@@ -196,11 +227,11 @@ export struct ProfileView {
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
       SymbolGlyph($r('sys.symbol.chevron_right'))
-        .fontSize(14)
+        .fontSize(Type.sub)
         .fontColor([AppTheme.textSecondary(this.isDark)])
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 13, bottom: 13 })
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
     .onClick(() => {
       onTap();
     })

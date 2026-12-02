@@ -14,8 +14,9 @@
  */
 
 import { promptAction, router } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
 import { SettingsStore } from '../common/SettingsStore';
-import { AppTheme } from '../common/SystemBar';
+import { AppTheme, applyThemeMode } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
 
 @Entry
@@ -27,7 +28,7 @@ struct SettingsPage {
   @State chunkMb: number = 1;
   @State saveDir: string = '';
   @State clipboardDetect: boolean = true;
-  @State themeMode: string = '跟随系统';
+  @State themeMode: string = 'system';
 
   aboutToAppear(): void {
     const s = SettingsStore.get();
@@ -35,6 +36,7 @@ struct SettingsPage {
     this.chunkMb = Math.max(1, Math.round(s.chunkSize / (1024 * 1024)));
     this.saveDir = s.saveDir;
     this.clipboardDetect = s.clipboardDetect;
+    this.themeMode = s.themeMode;
   }
 
   build() {
@@ -56,32 +58,34 @@ struct SettingsPage {
     .width('100%')
     .height('100%')
     .backgroundColor(AppTheme.pageBg(this.isDark))
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 
   @Builder
   header() {
     Column() {
       Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
-      Row({ space: 8 }) {
+      Row({ space: 10 }) {
         Button() {
           SymbolGlyph($r('sys.symbol.chevron_left'))
             .fontSize(Type.head)
             .fontColor([AppTheme.textPrimary(this.isDark)])
         }
-        .width(32)
-        .height(32)
-        .backgroundColor(Color.Transparent)
+        .width(34)
+        .height(34)
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .borderRadius(10)
         .onClick(() => {
           router.back();
         })
         Text('设置')
           .fontSize(Type.title)
-          .fontWeight(FontWeight.Bold)
+          .fontWeight(Weight.strong)
           .fontColor(AppTheme.textPrimary(this.isDark))
       }
       .width('100%')
       .height(48)
-      .padding({ left: 8, right: 16 })
+      .padding({ left: 16, right: 16 })
     }
     .width('100%')
   }
@@ -92,7 +96,7 @@ struct SettingsPage {
   appearanceSection() {
     Text('外观')
       .fontSize(Type.sub)
-      .fontWeight(FontWeight.Medium)
+      .fontWeight(Weight.medium)
       .fontColor(AppTheme.textSecondary(this.isDark))
       .width('100%')
       .padding({ left: 4, bottom: 8 })
@@ -102,23 +106,41 @@ struct SettingsPage {
         .fontSize(Type.body)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .layoutWeight(1)
-      ForEach(['浅色', '深色', '跟随系统'], (mode: string) => {
-        Text(mode)
+      ForEach(['light', 'dark', 'system'], (mode: string) => {
+        Text(this.themeLabel(mode))
           .fontSize(Type.sub)
+          .fontWeight(this.themeMode === mode ? Weight.medium : Weight.normal)
           .padding({ left: 12, right: 12, top: 6, bottom: 6 })
           .backgroundColor(this.themeMode === mode ? $r('app.color.brand_primary') : AppTheme.chipBg(this.isDark))
           .fontColor(this.themeMode === mode ? Color.White : AppTheme.textPrimary(this.isDark))
           .borderRadius(14)
           .onClick(() => {
             this.themeMode = mode;
-            promptAction.showToast({ message: '主题切换将在后续版本生效' });
+            const s = SettingsStore.get();
+            s.themeMode = mode;
+            s.save();
+            const ctx = getContext(this) as common.UIAbilityContext;
+            applyThemeMode(ctx, mode);
+            promptAction.showToast({ message: `已切换为${this.themeLabel(mode)}主题` });
           })
       }, (mode: string) => mode)
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
     .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(14)
+    .borderRadius(16)
+    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+    .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
+  }
+
+  private themeLabel(mode: string): string {
+    if (mode === 'light') {
+      return '浅色';
+    }
+    if (mode === 'dark') {
+      return '深色';
+    }
+    return '跟随系统';
   }
 
   // ==================== 下载 ====================
@@ -205,7 +227,9 @@ struct SettingsPage {
     }
     .width('100%')
     .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(14)
+    .borderRadius(16)
+    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+    .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
     .clip(true)
   }
 
@@ -215,7 +239,7 @@ struct SettingsPage {
   generalSection() {
     Text('通用')
       .fontSize(Type.sub)
-      .fontWeight(FontWeight.Medium)
+      .fontWeight(Weight.medium)
       .fontColor(AppTheme.textSecondary(this.isDark))
       .width('100%')
       .padding({ left: 4, bottom: 8 })
@@ -243,7 +267,9 @@ struct SettingsPage {
     .width('100%')
     .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(14)
+    .borderRadius(16)
+    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+    .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
   }
 
   private shortDir(): string {

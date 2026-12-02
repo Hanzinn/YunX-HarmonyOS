@@ -82,6 +82,7 @@ struct DebugLogPage {
     .width('100%')
     .height('100%')
     .backgroundColor(AppTheme.pageBg(this.isDark))
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 
   @Builder
@@ -89,30 +90,36 @@ struct DebugLogPage {
     Column() {
       Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
       Row({ space: 10 }) {
-        Button('返回')
-          .fontSize(Type.sub)
-          .height(32)
-          .backgroundColor(Color.Transparent)
-          .fontColor(Color.White)
-          .onClick(() => {
-            router.back();
-          })
+        Button() {
+          SymbolGlyph($r('sys.symbol.chevron_left'))
+            .fontSize(Type.head)
+            .fontColor([AppTheme.textPrimary(this.isDark)])
+        }
+        .width(34)
+        .height(34)
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .borderRadius(10)
+        .onClick(() => {
+          router.back();
+        })
         Column({ space: 1 }) {
           Text('调试日志')
-            .fontSize(Type.head)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(Color.White)
-          Text(`${this.lines.length} 行 · 每 1 秒刷新`)
+            .fontSize(Type.title)
+            .fontWeight(Weight.strong)
+            .fontColor(AppTheme.textPrimary(this.isDark))
+          Text(`${this.lines.length} 行 · 每秒刷新`)
             .fontSize(Type.cap)
-            .fontColor(AppTheme.headerSubText())
+            .fontColor(AppTheme.textSecondary(this.isDark))
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
         Button('清空')
           .fontSize(Type.sub)
-          .height(30)
-          .backgroundColor('#33FFFFFF')
-          .fontColor(Color.White)
+          .height(32)
+          .padding({ left: 14, right: 14 })
+          .backgroundColor(AppTheme.dangerBg(this.isDark))
+          .fontColor($r('app.color.danger'))
+          .borderRadius(16)
           .onClick(() => {
             DebugLog.clear();
             this.refresh();
@@ -120,20 +127,16 @@ struct DebugLogPage {
           })
       }
       .width('100%')
-      .height(HEADER_CONTENT_HEIGHT)
-      .padding({ left: 12, right: 12 })
+      .height(52)
+      .padding({ left: 16, right: 16 })
     }
     .width('100%')
-    .linearGradient({
-      angle: 135,
-      colors: [[$r('app.color.brand_primary'), 0.0], [AppTheme.gradientEnd(this.isDark), 1.0]]
-    })
   }
 
   @Builder
   footer() {
     Row({ space: 8 }) {
-      Text('导出位置自选（默认下载/Documents）；短日志可直接「复制」发我')
+      Text('导出位置自选（默认下载/Documents）')
         .fontSize(Type.cap)
         .fontColor(AppTheme.textSecondary(this.isDark))
         .layoutWeight(1)
@@ -141,22 +144,30 @@ struct DebugLogPage {
       Button('复制')
         .fontSize(Type.sub)
         .height(38)
+        .padding({ left: 16, right: 16 })
         .backgroundColor(AppTheme.chipBg(this.isDark))
         .fontColor(AppTheme.textPrimary(this.isDark))
+        .borderRadius(12)
         .onClick(() => {
           this.copyAll();
         })
       Button(this.exporting ? '导出中…' : '导出')
         .fontSize(Type.body)
+        .fontWeight(Weight.medium)
         .height(38)
+        .padding({ left: 18, right: 18 })
         .enabled(!this.exporting)
         .backgroundColor($r('app.color.brand_primary'))
+        .fontColor(Color.White)
+        .borderRadius(12)
         .onClick(() => {
           this.exportLog();
         })
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 10, bottom: 16 })
+    .padding({ left: 16, right: 16, top: 10, bottom: 20 })
+    .backgroundColor(AppTheme.cardBg(this.isDark))
+    .border({ width: { top: 1 }, color: AppTheme.divider(this.isDark) })
   }
 
   /** 复制全部日志到剪贴板：短日志直接粘贴给开发者，不用先导出文件 */
