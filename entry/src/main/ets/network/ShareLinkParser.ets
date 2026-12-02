@@ -102,6 +102,17 @@ export class ShareLinkParser {
     if (/^(?:https?:\/\/)?(?:raw\.githubusercontent\.com|github\.com)\/[A-Za-z0-9_.-]+/i.test(url)) {
       return new ParsedShare(url, '', SharePlatform.GITHUB, url);
     }
+    m = /(?:alipan\.com|aliyundrive\.com)\/s\/([A-Za-z0-9]+)/i.exec(url);
+    if (m !== null) {
+      return new ParsedShare(m[1], ShareLinkParser.pwdOf(url, input), SharePlatform.ALIYUN, url);
+    }
+    m = /cloud\.189\.cn\/(?:web\/share\?code=|t\/)([A-Za-z0-9]+)/i.exec(url);
+    if (m !== null) {
+      return new ParsedShare(m[1], ShareLinkParser.pwdOf(url, input), SharePlatform.TIANYI, url);
+    }
+    if (/(?:ctfile\.(?:com|net)|pipipan\.com)\/(?:f|d|dir)\/[A-Za-z0-9_-]+/i.test(url)) {
+      return new ParsedShare(url, ShareLinkParser.pwdOf(url, input), SharePlatform.CTFILE, url);
+    }
     return null;
   }
 

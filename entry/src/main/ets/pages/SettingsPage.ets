@@ -32,6 +32,7 @@ struct SettingsPage {
   @State themeMode: string = 'system';
   @State proxyHost: string = '';
   @State proxyPortText: string = '';
+  @State githubMirror: string = '';
 
   aboutToAppear(): void {
     const s = SettingsStore.get();
@@ -42,6 +43,7 @@ struct SettingsPage {
     this.themeMode = s.themeMode;
     this.proxyHost = s.proxyHost;
     this.proxyPortText = s.proxyPort > 0 ? `${s.proxyPort}` : '';
+    this.githubMirror = s.githubMirror;
   }
 
   build() {
@@ -330,6 +332,37 @@ struct SettingsPage {
             .onChange((v: string) => {
               this.proxyPortText = v;
             })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12, bottom: 14 })
+
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
+
+      // GitHub 下载加速
+      Column({ space: 8 }) {
+        Text('GitHub 下载加速')
+          .fontSize(Type.body)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .width('100%')
+        Row({ space: 6 }) {
+          ForEach(['', 'https://ghfast.top/', 'https://gh-proxy.com/'], (mirror: string) => {
+            Text(mirror.length === 0 ? '直连' : (mirror.indexOf('ghfast') >= 0 ? 'ghfast' : 'gh-proxy'))
+              .fontSize(Type.cap)
+              .fontWeight(this.githubMirror === mirror ? Weight.medium : Weight.normal)
+              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+              .backgroundColor(this.githubMirror === mirror ? $r('app.color.brand_primary') : AppTheme.chipBg(this.isDark))
+              .fontColor(this.githubMirror === mirror ? Color.White : AppTheme.textPrimary(this.isDark))
+              .borderRadius(14)
+              .onClick(() => {
+                this.githubMirror = mirror;
+                const s = SettingsStore.get();
+                s.githubMirror = mirror;
+                s.save();
+                promptAction.showToast({ message: mirror.length === 0 ? '已设为 GitHub 直连' : '已开启 GitHub 下载加速' });
+              })
+          }, (mirror: string) => mirror.length === 0 ? 'direct' : mirror)
         }
         .width('100%')
       }

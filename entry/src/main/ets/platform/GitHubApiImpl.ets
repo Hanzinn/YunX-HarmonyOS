@@ -8,6 +8,7 @@
  * - 支持用户/组织主页（列出公开仓库，点击进入）。
  */
 
+import { SettingsStore } from '../common/SettingsStore';
 import { SharePlatform } from '../model/Platform';
 import { DownloadEntry, ShareDetail, ShareFile } from '../model/ShareModels';
 import { HttpClient, HttpRequest, HttpResponse } from '../network/HttpClient';
@@ -211,8 +212,17 @@ export class GitHubApi implements NetdiskApi {
   async getDownloadUrl(shareId: string, fid: string, pwd: string, cookie: string): Promise<DownloadEntry> {
     const entry = new DownloadEntry();
     const cachedUrl = GitHubApi.urlCache.get(fid);
-    entry.url = cachedUrl !== undefined ? cachedUrl : fid;
-    entry.name = GitHubApi.nameCache.get(fid) ?? this.fileNameOf(entry.url);
+    const rawUrl = cachedUrl !== undefined ? cachedUrl : fid;
+    const mirror = SettingsStore.get().githubMirror.trim();
+    if (mirror.length > 0 && (rawUrl.startsWith('https://github.com/') ||
+      rawUrl.startsWith('https://raw.githubusercontent.com/') ||
+      rawUrl.startsWith('https://codeload.github.com/'))) {
+      const prefix = mirror.endsWith('/') ? mirror : `${mirror}/`;
+      entry.url = `${prefix}${rawUrl}`;
+    } else {
+      entry.url = rawUrl;
+    }
+    entry.name = GitHubApi.nameCache.get(fid) ?? this.fileNameOf(rawUrl);
     entry.size = GitHubApi.sizeCache.get(fid) ?? 0;
     const hdrs: Record<string, string> = {
       'User-Agent': GitHubApi.UA

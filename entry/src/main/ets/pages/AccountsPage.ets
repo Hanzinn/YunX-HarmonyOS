@@ -152,6 +152,20 @@ struct AccountsPage {
                 .padding({ left: 8, right: 8, top: 3, bottom: 3 })
                 .backgroundColor(AppTheme.successBg(this.isDark))
                 .borderRadius(10)
+              Button('退出')
+                .fontSize(Type.cap)
+                .height(26)
+                .padding({ left: 10, right: 10 })
+                .backgroundColor(AppTheme.dangerBg(this.isDark))
+                .fontColor($r('app.color.danger'))
+                .borderRadius(10)
+                .onClick(() => {
+                  SettingsStore.get().clearCookie(p);
+                  this.cookieVersion++;
+                  const v = (AppStorage.get<number>('accountVersion') ?? 0) + 1;
+                  AppStorage.setOrCreate('accountVersion', v);
+                  promptAction.showToast({ message: `已退出${platformDisplayName(p)}` });
+                })
             } else {
               Text('未登录')
                 .fontSize(Type.cap)

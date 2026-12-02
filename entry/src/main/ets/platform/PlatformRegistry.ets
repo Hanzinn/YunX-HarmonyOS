@@ -20,6 +20,9 @@ import { GuangYaApi } from './GuangYaApiImpl';
 import { LanzouApi } from './LanzouApiImpl';
 import { ILanzouApi } from './ILanzouApiImpl';
 import { GitHubApi } from './GitHubApiImpl';
+import { AliyunApi } from './AliyunApiImpl';
+import { TianyiApi } from './TianyiApiImpl';
+import { CtfileApi } from './CtfileApiImpl';
 
 export class PlatformRegistry {
   /** 取平台实现；未移植的平台返回 null，由 UI 给出「暂未支持」提示 */
@@ -47,6 +50,12 @@ export class PlatformRegistry {
         return new ILanzouApi();
       case SharePlatform.GITHUB:
         return new GitHubApi();
+      case SharePlatform.ALIYUN:
+        return new AliyunApi();
+      case SharePlatform.TIANYI:
+        return new TianyiApi();
+      case SharePlatform.CTFILE:
+        return new CtfileApi();
       default:
         return null;
     }
@@ -65,7 +74,10 @@ export class PlatformRegistry {
       SharePlatform.GUANGYA,
       SharePlatform.ILANZOU,
       SharePlatform.LANZOU,
-      SharePlatform.GITHUB
+      SharePlatform.GITHUB,
+      SharePlatform.ALIYUN,
+      SharePlatform.TIANYI,
+      SharePlatform.CTFILE
     ];
   }
 

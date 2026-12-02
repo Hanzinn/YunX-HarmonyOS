@@ -839,7 +839,7 @@ export struct ResolveView {
           .fontWeight(Weight.medium)
           .fontColor(AppTheme.textSecondary(this.isDark))
           .layoutWeight(1)
-        Text('10 个网盘 · 7 个视频站')
+        Text(`${PlatformRegistry.allPlatforms().length} 个网盘/源 · 7 个视频站`)
           .fontSize(Type.cap)
           .fontColor(AppTheme.textSecondary(this.isDark))
       }

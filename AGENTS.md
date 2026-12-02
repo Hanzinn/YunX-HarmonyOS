@@ -26,7 +26,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.26` / `versionCode 1000026` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.27` / `versionCode 1000027` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -307,6 +307,7 @@ curl.exe -sS --max-time 300 -X POST `
 | v1.0.24 | 2026-12-02 | feat | 补齐核心未移植功能：①新增 `HlsDownloader.ets`（支持 m3u8 主/子播放列表、AES-128 解密与暂停续传，直接救活 AcFun）；②新增 `BackgroundKeepAlive.ets`（`DATA_TRANSFER` 后台长时任务保活）；③新增 `GitHubApiImpl.ets`（支持仓库/Releases/源码ZIP/直链/用户主页解析）；④新增 `BookmarkStore.ets` 与解析历史/书签弹窗；⑤新增 `DouyinWebSheet.ets`（抖音纯 HTTP 受限时自动切 ArkWeb 过 JS 挑战提取）；⑥下载页新增已完成文件**媒体预览**（图片/视频）与**导出到公共下载目录**；⑦设置页开放 HTTP 代理配置 |
 | v1.0.25 | 2026-12-02 | feat | 新增**个人云盘管理**：定义 `PersonalDriveApi.ets` 与 `PersonalDriveRegistry.ets`，为夸克 / UC / 百度 / 123 云盘 / 迅雷实现个人目录浏览、容量配额查询、直链下载、新建文件夹、重命名与删除；新增 `pages/CloudDrivePage.ets`（支持平台切换、搜索、面包屑导航与内嵌登录），并在「我的」页新增「个人云盘」入口 |
 | v1.0.26 | 2026-12-02 | fix | 真机反馈五项交互与视觉精调：①「我的」页账号中心增加图标徽章、缩小统计行字号并收紧卡片高度；②解析结果弹窗改为半屏（`SheetSize.MEDIUM`），`showClose: false` 去掉系统重复关闭键，放大网盘标题与目录路径字号并拉开间距、缩小文件行图标与字号；③解析后固定显示「查看」入口条且移除首页右上角「xx 已完成」；④解析完成及弹窗关闭时自动 `clearFocus()` 去掉光标防止输入法重新弹出；⑤底栏取消常驻胶囊底色，恢复沉浸光感点击扩散光晕动效 |
+| v1.0.27 | 2026-12-02 | feat | 对照文析助手（`z7786/wenxi` v2.4.5+245）补齐功能与修复缺口：①新增**阿里云盘**（`AliyunApiImpl.ets`）、**天翼云盘**（`TianyiApiImpl.ets`）、**城通网盘**（`CtfileApiImpl.ets`）三大分享解析平台；②账号管理页网盘行新增「退出」按钮，支持清除已登录凭据；③设置页新增 **GitHub 下载加速**（直连 / `ghfast` / `gh-proxy`），`GitHubApiImpl` 自动应用加速前缀 |
 
 ---
 

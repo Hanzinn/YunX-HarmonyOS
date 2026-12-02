@@ -15,7 +15,10 @@ export enum SharePlatform {
   GUANGYA = 'guangya',
   ILANZOU = 'ilanzou',
   LANZOU = 'lanzou',
-  GITHUB = 'github'
+  GITHUB = 'github',
+  ALIYUN = 'aliyun',
+  TIANYI = 'tianyi',
+  CTFILE = 'ctfile'
 }
 
 /** 解析结果：share_id + 提取码 + 平台 */
@@ -33,10 +36,10 @@ export class ParsedShare {
     this.shareUrl = shareUrl;
   }
 
-  /** 交给平台实现的 id：蓝奏云系列与 GitHub 用完整链接，其余平台用短码 */
+  /** 交给平台实现的 id：蓝奏云系列、GitHub 与城通网盘用完整链接，其余平台用短码 */
   effectiveShareId(): string {
     if (this.platform === SharePlatform.LANZOU || this.platform === SharePlatform.ILANZOU ||
-      this.platform === SharePlatform.GITHUB) {
+      this.platform === SharePlatform.GITHUB || this.platform === SharePlatform.CTFILE) {
       return this.shareUrl.length > 0 ? this.shareUrl : this.shareId;
     }
     return this.shareId;
@@ -68,6 +71,12 @@ export function platformDisplayName(platform: SharePlatform): string {
       return '蓝奏云';
     case SharePlatform.GITHUB:
       return 'GitHub';
+    case SharePlatform.ALIYUN:
+      return '阿里云盘';
+    case SharePlatform.TIANYI:
+      return '天翼云盘';
+    case SharePlatform.CTFILE:
+      return '城通网盘';
     default:
       return '未知平台';
   }

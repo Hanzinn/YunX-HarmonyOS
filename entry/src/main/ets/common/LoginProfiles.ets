@@ -97,6 +97,18 @@ export class LoginProfiles {
         return LoginProfiles.build('https://github.com/login', ['https://github.com'],
           DESKTOP_UA, ['logged_in='], '', '', '',
           '可选登录 GitHub 账号以提升访问稳定性；公开仓库可免登录直接解析。');
+      case SharePlatform.ALIYUN:
+        return LoginProfiles.build('https://www.alipan.com/drive', ['https://www.alipan.com'],
+          DESKTOP_UA, [], LoginProfiles.localStorageScript('token'), '', '',
+          '登录阿里云盘后读取本地令牌（token），用于取分享直链。');
+      case SharePlatform.TIANYI:
+        return LoginProfiles.build('https://cloud.189.cn/web/login', ['https://cloud.189.cn'],
+          DESKTOP_UA, ['COOKIE_LOGIN_USER='], '', '', '',
+          '登录天翼云盘；登录后会自动读取 COOKIE_LOGIN_USER 登录态。');
+      case SharePlatform.CTFILE:
+        return LoginProfiles.build('https://www.ctfile.com/p/login', ['https://www.ctfile.com'],
+          DESKTOP_UA, [], '', '', '',
+          '可选登录城通网盘账号；多数公开分享可免登录直接解析。');
       default:
         return LoginProfiles.build('', [], DESKTOP_UA, [], '', '', '', '');
     }

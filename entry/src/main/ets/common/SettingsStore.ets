@@ -32,6 +32,8 @@ export class SettingsStore {
   clipboardDetect: boolean = true;
   /** 外观主题：system / light / dark */
   themeMode: string = 'system';
+  /** GitHub 下载加速前缀（空串表示直连） */
+  githubMirror: string = '';
 
   static get(): SettingsStore {
     if (SettingsStore.instance === null) {
@@ -60,6 +62,7 @@ export class SettingsStore {
     if (this.themeMode !== 'light' && this.themeMode !== 'dark' && this.themeMode !== 'system') {
       this.themeMode = 'system';
     }
+    this.githubMirror = this.store.getSync('github_mirror', '') as string;
     if (this.concurrency < 1) {
       this.concurrency = 1;
     }
@@ -80,6 +83,7 @@ export class SettingsStore {
     s.putSync('proxy_port', this.proxyPort);
     s.putSync('clipboard_detect', this.clipboardDetect);
     s.putSync('theme_mode', this.themeMode);
+    s.putSync('github_mirror', this.githubMirror);
     s.flush();
   }
 
