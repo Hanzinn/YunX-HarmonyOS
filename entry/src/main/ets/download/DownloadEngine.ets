@@ -127,7 +127,7 @@ class RuntimeState {
 }
 
 const TASKS_KEY = 'download_tasks';
-const MAX_RETRY = 2;
+const MAX_RETRY = 3;
 const FLUSH_INTERVAL_MS = 800;
 /** 服务器忽略 Range 的内部错误前缀，由 start() 捕获后回退单流下载 */
 const RANGE_UNSUPPORTED = 'RANGE_UNSUPPORTED:';

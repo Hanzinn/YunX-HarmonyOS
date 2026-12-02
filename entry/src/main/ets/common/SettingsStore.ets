@@ -50,7 +50,7 @@ export class SettingsStore {
       this.saveDir = defaultDir;
     }
     this.concurrency = this.store.getSync('concurrency', 1) as number;
-    this.chunkSize = this.store.getSync('chunk_size', 1 * 1024 * 1024) as number;
+    this.chunkSize = this.store.getSync('chunk_size_v2', 1 * 1024 * 1024) as number;
     this.proxyHost = this.store.getSync('proxy_host', '') as string;
     this.proxyPort = this.store.getSync('proxy_port', 0) as number;
     this.clipboardDetect = this.store.getSync('clipboard_detect', true) as boolean;
@@ -69,7 +69,7 @@ export class SettingsStore {
     }
     s.putSync('save_dir', this.saveDir);
     s.putSync('concurrency', this.concurrency);
-    s.putSync('chunk_size', this.chunkSize);
+    s.putSync('chunk_size_v2', this.chunkSize);
     s.putSync('proxy_host', this.proxyHost);
     s.putSync('proxy_port', this.proxyPort);
     s.putSync('clipboard_detect', this.clipboardDetect);
