@@ -66,12 +66,11 @@ struct Index {
       NavTabItem({ title: '下载', icon: $r('sys.symbol.arrow_down_circle'), selected: this.activeTab === 1, onSelect: () => { this.selectTab(1); } })
       NavTabItem({ title: '我的', icon: $r('sys.symbol.person'), selected: this.activeTab === 2, onSelect: () => { this.selectTab(2); } })
     }
-    .width('100%')
-    .height('100%')
+    // 只有 3 个 Tab，条宽收窄，不再拉满屏
+    .width('76%')
+    .height(TAB_BAR_HEIGHT)
     .padding({ left: 6, right: 6, top: 4, bottom: 4 })
     .alignItems(VerticalAlign.Center)
-    .width('92%')
-    .height(TAB_BAR_HEIGHT)
     .margin({ bottom: tabBarMarginBottom(this.navBarHeight) })
     .backgroundEffect({
       radius: 22,

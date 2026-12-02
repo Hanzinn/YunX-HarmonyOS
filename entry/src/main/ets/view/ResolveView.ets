@@ -58,29 +58,34 @@ export struct ResolveView {
   }
 
   build() {
-    Column() {
-      this.header()
-      // 浮动状态条：固定在内容区顶部，不插卡片、不占布局
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column() {
+        this.header()
+        Scroll() {
+          Column({ space: 12 }) {
+            this.inputCard()
+            if (this.detail !== null && this.files.length > 0) {
+              this.fileListCard()
+            }
+            if (this.video !== null) {
+              this.videoCard()
+            }
+            this.platformGrid()
+          }
+          .width('100%')
+          .padding({ left: PAD_H, right: PAD_H, top: 12, bottom: this.bottomPad() })
+        }
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
+      }
+      .width('100%')
+      .height('100%')
+
+      // 状态提示：悬浮在底部，不推挤内容
       if (this.busy || this.statusText.length > 0) {
         this.inlineStatus()
       }
-      Scroll() {
-        Column({ space: 12 }) {
-          this.inputCard()
-          if (this.detail !== null && this.files.length > 0) {
-            this.fileListCard()
-          }
-          if (this.video !== null) {
-            this.videoCard()
-          }
-          this.platformGrid()
-        }
-        .width('100%')
-        .padding({ left: PAD_H, right: PAD_H, top: 12, bottom: this.bottomPad() })
-      }
-      .layoutWeight(1)
-      .scrollBar(BarState.Off)
-      .align(Alignment.Top)
     }
     .width('100%')
     .height('100%')
@@ -91,7 +96,7 @@ export struct ResolveView {
     })
   }
 
-  /** 浮动状态条：半透明底 + 左侧图标，固定在内容顶部，不推挤下方卡片 */
+  /** 状态提示：悬浮在底部（半透明底 + 左侧图标），不影响内容布局 */
   @Builder
   inlineStatus() {
     Row({ space: 8 }) {
@@ -111,11 +116,12 @@ export struct ResolveView {
         .layoutWeight(1)
         .maxLines(2)
     }
-    .width('100%')
+    .width('88%')
     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-    .backgroundColor(this.isDark ? '#CC1B2029' : '#CCFFFFFF')
+    .margin({ bottom: this.bottomPad() })
+    .backgroundColor(this.isDark ? '#E61B2029' : '#E6FFFFFF')
     .borderRadius(10)
-    .shadow({ radius: 6, color: this.isDark ? '#40000000' : '#20000000', offsetY: 2 })
+    .shadow({ radius: 8, color: this.isDark ? '#40000000' : '#26000000', offsetY: 2 })
   }
 
   @Builder
@@ -215,41 +221,22 @@ export struct ResolveView {
           .onClick(() => {
             this.reset();
           })
-        Blank()
         Button(this.busy ? '解析中…' : '解析')
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
           .height(40)
-          .padding({ left: 22, right: 22 })
           .enabled(!this.busy && this.input.length > 0)
           .backgroundColor($r('app.color.brand_primary'))
+          .fontColor(Color.White)
           .borderRadius(12)
+          .layoutWeight(1)
           .onClick(() => {
             this.doParse();
           })
       }
       .width('100%')
 
-      // 识别结果与输入在同一卡片：平台图标 + 名称 + 提取码
-      if (this.parsed !== null) {
-        Row({ space: 6 }) {
-          Image(platformLogo(this.parsed.platform))
-            .width(18)
-            .height(18)
-            .borderRadius(5)
-          Text(`${platformDisplayName(this.parsed.platform)}${this.parsed.pwd.length > 0 ? ` · 提取码 ${this.parsed.pwd}` : ''}`)
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.brand_primary_dark'))
-            .layoutWeight(1)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        .width('100%')
-        .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-        .backgroundColor(AppTheme.chipBgActive(this.isDark))
-        .borderRadius(8)
-      }
+      // 识别结果放在解析后的文件卡片里，不单独占一行
     }
     .width('100%')
     .backgroundColor(AppTheme.cardBg(this.isDark))
@@ -325,7 +312,14 @@ export struct ResolveView {
             this.goBackDir();
           })
         }
-        Text(this.currentPath())
+        // 平台与提取码整合到文件卡片头部：与内容一体，不单独占卡片
+        if (this.parsed !== null) {
+          Image(platformLogo(this.parsed.platform))
+            .width(16)
+            .height(16)
+            .borderRadius(4)
+        }
+        Text(this.headerText())
           .fontSize(12)
           .fontColor(AppTheme.textSecondary(this.isDark))
           .maxLines(1)
@@ -557,6 +551,28 @@ export struct ResolveView {
 
   private bottomPad(): number {
     return contentBottomPad(this.navBarH);
+  }
+
+  /** 文件卡片头部文案：平台名 + 提取码 + 当前路径 */
+  private headerText(): string {
+    let text = '';
+    if (this.parsed !== null) {
+      text = platformDisplayName(this.parsed.platform);
+      if (this.parsed.pwd.length > 0) {
+        text += ` · 提取码 ${this.parsed.pwd}`;
+      }
+      if (this.detail !== null && this.detail.title.length > 0) {
+        text += ` · ${this.detail.title}`;
+      }
+    } else if (this.detail !== null) {
+      text = this.detail.title;
+    }
+    if (this.dirStack.length > 0) {
+      for (let i = 0; i < this.dirStack.length; i++) {
+        text += ` / ${this.dirStack[i].name}`;
+      }
+    }
+    return text;
   }
 
   private currentPath(): string {

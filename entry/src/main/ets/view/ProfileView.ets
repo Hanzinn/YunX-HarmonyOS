@@ -23,6 +23,8 @@ export struct ProfileView {
   @State cookieVersion: number = 0;
   @State showLogin: boolean = false;
   @State loginPlatform: SharePlatform = SharePlatform.QUARK;
+  @State netdiskExpanded: boolean = false;
+  @State videoExpanded: boolean = false;
 
   build() {
     Column() {
@@ -82,87 +84,107 @@ export struct ProfileView {
     })
   }
 
-  // ---------- 网盘平台分组 ----------
+  // ---------- 网盘平台分组（默认折叠） ----------
 
   @Builder
   netdiskSection() {
     Column({ space: 0 }) {
-      Row() {
-        Text('网盘平台')
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(AppTheme.textSecondary(this.isDark))
-          .layoutWeight(1)
-        Text(`${this.loggedNetdiskCount()} / ${PlatformRegistry.allPlatforms().length} 已登录`)
-          .fontSize(11)
-          .fontColor(AppTheme.textSecondary(this.isDark))
-      }
-      .width('100%')
-      .padding({ left: 4, right: 4, bottom: 8 })
+      this.sectionHeader(
+        '网盘平台',
+        `${this.loggedNetdiskCount()} / ${PlatformRegistry.allPlatforms().length} 已登录`,
+        this.netdiskExpanded,
+        () => {
+          this.netdiskExpanded = !this.netdiskExpanded;
+        }
+      )
 
-      Column() {
-        ForEach(PlatformRegistry.allPlatforms(), (p: SharePlatform, index: number) => {
-          this.accountRow(
-            platformLogo(p),
-            platformDisplayName(p),
-            SettingsStore.get().getCookie(p).length > 0,
-            () => {
-              this.loginPlatform = p;
-              this.showLogin = true;
+      if (this.netdiskExpanded) {
+        Column() {
+          ForEach(PlatformRegistry.allPlatforms(), (p: SharePlatform, index: number) => {
+            this.accountRow(
+              platformLogo(p),
+              platformDisplayName(p),
+              SettingsStore.get().getCookie(p).length > 0,
+              () => {
+                this.loginPlatform = p;
+                this.showLogin = true;
+              }
+            )
+            if (index < PlatformRegistry.allPlatforms().length - 1) {
+              Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 52 })
             }
-          )
-          if (index < PlatformRegistry.allPlatforms().length - 1) {
-            Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 52 })
-          }
-        }, (p: SharePlatform) => `${p}_${this.cookieVersion}`)
+          }, (p: SharePlatform) => `${p}_${this.cookieVersion}`)
+        }
+        .width('100%')
+        .backgroundColor(AppTheme.cardBg(this.isDark))
+        .borderRadius(14)
+        .clip(true)
       }
-      .width('100%')
-      .backgroundColor(AppTheme.cardBg(this.isDark))
-      .borderRadius(14)
-      .clip(true)
     }
     .width('100%')
   }
 
-  // ---------- 视频平台分组 ----------
+  // ---------- 视频平台分组（默认折叠） ----------
 
   @Builder
   videoSection() {
     Column({ space: 0 }) {
-      Row() {
-        Text('视频平台')
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(AppTheme.textSecondary(this.isDark))
-          .layoutWeight(1)
-        Text(`${this.loggedVideoCount()} / ${this.videoPlatforms().length} 已设置`)
-          .fontSize(11)
-          .fontColor(AppTheme.textSecondary(this.isDark))
-      }
-      .width('100%')
-      .padding({ left: 4, right: 4, bottom: 8 })
+      this.sectionHeader(
+        '视频平台',
+        `${this.loggedVideoCount()} / ${this.videoPlatforms().length} 已设置`,
+        this.videoExpanded,
+        () => {
+          this.videoExpanded = !this.videoExpanded;
+        }
+      )
 
-      Column() {
-        ForEach(this.videoPlatforms(), (p: VideoPlatform, index: number) => {
-          this.accountRow(
-            this.videoIcon(p),
-            videoPlatformDisplayName(p),
-            SettingsStore.get().getVideoCookie(p).length > 0,
-            () => {
-              promptAction.showToast({ message: '请到「设置 → 视频平台」粘贴 Cookie' });
+      if (this.videoExpanded) {
+        Column() {
+          ForEach(this.videoPlatforms(), (p: VideoPlatform, index: number) => {
+            this.accountRow(
+              this.videoIcon(p),
+              videoPlatformDisplayName(p),
+              SettingsStore.get().getVideoCookie(p).length > 0,
+              () => {
+                promptAction.showToast({ message: '请到「设置 → 视频平台」粘贴 Cookie' });
+              }
+            )
+            if (index < this.videoPlatforms().length - 1) {
+              Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 52 })
             }
-          )
-          if (index < this.videoPlatforms().length - 1) {
-            Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 52 })
-          }
-        }, (p: VideoPlatform) => `${p}_${this.cookieVersion}`)
+          }, (p: VideoPlatform) => `${p}_${this.cookieVersion}`)
+        }
+        .width('100%')
+        .backgroundColor(AppTheme.cardBg(this.isDark))
+        .borderRadius(14)
+        .clip(true)
       }
-      .width('100%')
-      .backgroundColor(AppTheme.cardBg(this.isDark))
-      .borderRadius(14)
-      .clip(true)
     }
     .width('100%')
+  }
+
+  // ---------- 分组头（可折叠） ----------
+
+  @Builder
+  sectionHeader(title: string, count: string, expanded: boolean, onToggle: () => void) {
+    Row({ space: 8 }) {
+      Text(title)
+        .fontSize(13)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(AppTheme.textSecondary(this.isDark))
+        .layoutWeight(1)
+      Text(count)
+        .fontSize(11)
+        .fontColor(AppTheme.textSecondary(this.isDark))
+      SymbolGlyph(expanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+        .fontSize(14)
+        .fontColor([AppTheme.textSecondary(this.isDark)])
+    }
+    .width('100%')
+    .padding({ left: 4, right: 4, top: 10, bottom: 10 })
+    .onClick(() => {
+      onToggle();
+    })
   }
 
   // ---------- 账号行 ----------
@@ -219,18 +241,18 @@ export struct ProfileView {
   entryRow(icon: Resource, title: string, onTap: () => void) {
     Row({ space: 12 }) {
       SymbolGlyph(icon)
-        .fontSize(17)
+        .fontSize(19)
         .fontColor([AppTheme.textPrimary(this.isDark)])
       Text(title)
-        .fontSize(14)
+        .fontSize(15)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .layoutWeight(1)
       SymbolGlyph($r('sys.symbol.chevron_right'))
-        .fontSize(14)
+        .fontSize(15)
         .fontColor([AppTheme.textSecondary(this.isDark)])
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+    .padding({ left: 16, right: 16, top: 15, bottom: 15 })
     .onClick(() => {
       onTap();
     })

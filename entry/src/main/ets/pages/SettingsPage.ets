@@ -47,8 +47,6 @@ struct SettingsPage {
             this.concurrencyRow()
             this.chunkSizeRow()
             this.saveDirRow()
-          })
-          this.sectionContent('通用', () => {
             this.clipboardRow()
           })
           this.sectionContent('视频平台', () => {
