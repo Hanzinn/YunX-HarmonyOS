@@ -62,6 +62,8 @@ export class DownloadTask {
   rangeSupported: boolean = true;
   /** 已写入字节（各分片 done 之和） */
   downloaded: number = 0;
+  /** 探测出的可用请求头变体名（default / browser-ua / …）；空表示还没探测过 */
+  variant: string = '';
 
   recalc(): void {
     let sum = 0;
@@ -91,6 +93,12 @@ export class DownloadTask {
   }
 }
 
+/** 下载请求头变体：用于探测 CDN 到底接受哪一套头 */
+class DownloadVariant {
+  name: string = '';
+  headers: Record<string, string> = {};
+}
+
 /** 引擎内部的可变运行时状态（不持久化） */
 class RuntimeState {
   /** 每个分片的取消标记 */
@@ -115,7 +123,7 @@ class RuntimeState {
 }
 
 const TASKS_KEY = 'download_tasks';
-const MAX_RETRY = 4;
+const MAX_RETRY = 2;
 const FLUSH_INTERVAL_MS = 800;
 /** 服务器忽略 Range 的内部错误前缀，由 start() 捕获后回退单流下载 */
 const RANGE_UNSUPPORTED = 'RANGE_UNSUPPORTED:';
@@ -168,6 +176,7 @@ export class DownloadEngine {
         t.createdAt = item.createdAt === undefined ? 0 : item.createdAt;
         t.rangeSupported = item.rangeSupported === undefined ? true : item.rangeSupported;
         t.error = item.error === undefined ? '' : `${item.error}`;
+        t.variant = item.variant === undefined ? '' : `${item.variant}`;
         t.status = item.status === undefined ? TaskStatus.PAUSED : item.status;
         const rawChunks = item.chunks;
         const chunks: ChunkState[] = [];
@@ -283,6 +292,11 @@ export class DownloadEngine {
 
     try {
       await this.ensureDir();
+      // 第一次跑这个任务：先用 1KB 探测哪套请求头能拿到数据（结果会写进日志并持久化）
+      if (task.variant.length === 0) {
+        await this.probeVariants(task);
+        this.persist();
+      }
       // 只在「还没做过分片规划」时规划一次：续传/重试绝不能调用 plan()，否则分片进度会被清零。
       // 大小已知（多数平台列表里就带 size）时不再探测，直接按 Range 分片；探测失败也不会把
       // 已知大小的任务降级成单流。
@@ -417,6 +431,114 @@ export class DownloadEngine {
 
   downloadedCount(): number {
     return this.tasks.filter((t) => t.status === TaskStatus.DONE).length;
+  }
+
+  /** 浏览器 UA：用来验证 CDN 是否只认「网页端」这一套头 */
+  private static readonly BROWSER_UA: string =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ' +
+      'Chrome/130.0.0.0 Safari/537.36';
+
+  private static cloneHeaders(src: Record<string, string>): Record<string, string> {
+    const out: Record<string, string> = {};
+    const keys = Object.keys(src);
+    for (let i = 0; i < keys.length; i++) {
+      out[keys[i]] = src[keys[i]];
+    }
+    return out;
+  }
+
+  private static withHeader(src: Record<string, string>, key: string, value: string): Record<string, string> {
+    const out = DownloadEngine.cloneHeaders(src);
+    out[key] = value;
+    return out;
+  }
+
+  private static withoutHeader(src: Record<string, string>, key: string): Record<string, string> {
+    // ArkTS 不支持 delete，这里重建一份
+    const out: Record<string, string> = {};
+    const keys = Object.keys(src);
+    for (let i = 0; i < keys.length; i++) {
+      if (keys[i] !== key) {
+        out[keys[i]] = src[keys[i]];
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 请求头变体探测：用 1KB 的 Range 请求依次试几套头，记录每一套的 HTTP 码/字节数/耗时。
+   *
+   * 为什么需要：同一个直链，手机浏览器能下、App 里单连接也卡死超过 10 分钟。
+   * 差异只可能在「请求头 + netstack 实现」上，与其继续猜，不如让 App 自己把这几种组合都试一遍，
+   * 结果直接写进调试日志——哪套能出数据就用哪套，全失败也留下了证据。
+   */
+  private async probeVariants(task: DownloadTask): Promise<void> {
+    const base: Record<string, string> = task.headers;
+    const variants: DownloadVariant[] = [];
+    variants.push(DownloadEngine.variantOf('default', base));
+    variants.push(DownloadEngine.variantOf('browser-ua',
+      DownloadEngine.withHeader(base, 'User-Agent', DownloadEngine.BROWSER_UA)));
+    variants.push(DownloadEngine.variantOf('no-cookie',
+      DownloadEngine.withoutHeader(base, 'Cookie')));
+    variants.push(DownloadEngine.variantOf('browser-ua-no-cookie',
+      DownloadEngine.withHeader(DownloadEngine.withoutHeader(base, 'Cookie'), 'User-Agent',
+        DownloadEngine.BROWSER_UA)));
+    variants.push(DownloadEngine.variantOf('no-referer',
+      DownloadEngine.withoutHeader(base, 'Referer')));
+
+    for (let i = 0; i < variants.length; i++) {
+      const item: DownloadVariant = variants[i];
+      const headers: Record<string, string> = DownloadEngine.cloneHeaders(item.headers);
+      headers['Range'] = 'bytes=0-1023';
+      const probe: http.HttpRequest = http.createHttp();
+      const startedAt: number = Date.now();
+      try {
+        const res = await DownloadEngine.withDeadline(probe.request(task.url, {
+          method: http.RequestMethod.GET,
+          header: headers,
+          connectTimeout: 6000,
+          readTimeout: 8000,
+          usingCache: false,
+          expectDataType: http.HttpDataType.ARRAY_BUFFER,
+          usingProtocol: http.HttpProtocol.HTTP1_1,
+          maxLimit: 4096
+        }), 10000, () => {
+          try {
+            probe.destroy();
+          } catch (e) {
+            // 已销毁
+          }
+        });
+        const code = res.responseCode as number;
+        const body = res.result as ArrayBuffer;
+        const got = body === undefined || body === null ? 0 : body.byteLength;
+        const cost: number = Date.now() - startedAt;
+        Log.info(`[DL] 头探测 ${item.name} → HTTP ${code} bytes=${got} cost=${cost}ms`);
+        if ((code === 200 || code === 206) && got > 0) {
+          task.headers = item.headers;
+          task.variant = item.name;
+          Log.info(`[DL] 采用请求头变体：${item.name}`);
+          return;
+        }
+      } catch (e) {
+        const err = e as Error;
+        Log.warn(`[DL] 头探测 ${item.name} 失败：${err.message}`);
+      } finally {
+        try {
+          probe.destroy();
+        } catch (e) {
+          // 已销毁
+        }
+      }
+    }
+    Log.warn('[DL] 所有请求头变体都没拿到数据，沿用默认头继续尝试');
+  }
+
+  private static variantOf(name: string, headers: Record<string, string>): DownloadVariant {
+    const v = new DownloadVariant();
+    v.name = name;
+    v.headers = headers;
+    return v;
   }
 
   private async ensureDir(): Promise<void> {
@@ -640,7 +762,7 @@ export class DownloadEngine {
         const startedAt: number = Date.now();
         Log.info(`[DL] 分片 ${chunk.index} 请求 bytes=${from}-${to} host=${DebugLog.hostOf(task.url)} ` +
           `策略=${task.rangeSupported ? 'range' : 'single'}`);
-        const res = await DownloadEngine.withDeadline(handle.request(task.url, options), 180000, () => {
+        const res = await DownloadEngine.withDeadline(handle.request(task.url, options), 90000, () => {
           try {
             handle.destroy();
           } catch (e) {
