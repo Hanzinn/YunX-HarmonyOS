@@ -2,9 +2,15 @@
  * YunX (云析) 鸿蒙版 - 设置页（二级）
  * Copyright (C) 2026 CYQawa  (AGPL-3.0)
  *
- * 从「我的 → 设置」进入。只保留真正的设置项：
- * 外观（浅色/深色/跟随系统）、下载并发、分片大小、保存目录、
- * 剪贴板自动检测、视频平台 Cookie。
+ * 从「我的 → 设置」进入。三组设置，各自独立成 builder：
+ * 外观 / 下载 / 通用。
+ *
+ * ⚠️ 踩坑记录（v1.0.20 之前）：
+ * 曾经写成 `sectionContent(title, body)` 把内容用箭头函数传给 @Builder，
+ * 但 ArkTS 的 @Builder 只支持**一个**尾随闭包参数，多次调用会共用同一个闭包，
+ * 结果每组都把全部行渲染一遍（设置页整块内容重复两遍）。
+ * 因此这里**禁止**用「@Builder + 函数参数」的方式复用分组容器，
+ * 每组内容都直接写在自己的 builder 里。
  */
 
 import { promptAction, router } from '@kit.ArkUI';
@@ -20,8 +26,7 @@ struct SettingsPage {
   @State chunkMb: number = 1;
   @State saveDir: string = '';
   @State clipboardDetect: boolean = true;
-  @State themeMode: string = 'system';
-  @State cookieVersion: number = 0;
+  @State themeMode: string = '跟随系统';
 
   aboutToAppear(): void {
     const s = SettingsStore.get();
@@ -36,17 +41,9 @@ struct SettingsPage {
       this.header()
       Scroll() {
         Column({ space: 14 }) {
-          this.sectionContent('外观', () => {
-            this.themeRow()
-          })
-          this.sectionContent('下载', () => {
-            this.concurrencyRow()
-            this.chunkSizeRow()
-            this.saveDirRow()
-          })
-          this.sectionContent('通用', () => {
-            this.clipboardRow()
-          })
+          this.appearanceSection()
+          this.downloadSection()
+          this.generalSection()
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 32 })
@@ -88,61 +85,26 @@ struct SettingsPage {
     .width('100%')
   }
 
-  /** 通用分组容器 */
-  @Builder
-  section(title: string, content: () => void) {
-    Column({ space: 0 }) {
-      Text(title)
-        .fontSize(12)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(AppTheme.textSecondary(this.isDark))
-        .width('100%')
-        .padding({ left: 4, bottom: 8 })
-    }
-    .width('100%')
-  }
+  // ==================== 外观 ====================
 
-  /** 通用分组容器（带内容） */
   @Builder
-  sectionContent(title: string, body: () => void) {
-    Column({ space: 0 }) {
-      Text(title)
-        .fontSize(12)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(AppTheme.textSecondary(this.isDark))
-        .width('100%')
-        .padding({ left: 4, bottom: 8 })
-      Column() {
-        this.themeRow()
-        Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 14 })
-        this.concurrencyRow()
-        Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 14 })
-        this.chunkSizeRow()
-        Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 14 })
-        this.saveDirRow()
-        Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 14 })
-        this.clipboardRow()
-      }
+  appearanceSection() {
+    Text('外观')
+      .fontSize(12)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(AppTheme.textSecondary(this.isDark))
       .width('100%')
-      .backgroundColor(AppTheme.cardBg(this.isDark))
-      .borderRadius(14)
-      .clip(true)
-    }
-    .width('100%')
-  }
+      .padding({ left: 4, bottom: 8 })
 
-  /** 外观：浅色 / 深色 / 跟随系统 */
-  @Builder
-  themeRow() {
     Row({ space: 8 }) {
-      Text('外观')
-        .fontSize(14)
+      Text('主题')
+        .fontSize(15)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .layoutWeight(1)
       ForEach(['浅色', '深色', '跟随系统'], (mode: string) => {
         Text(mode)
           .fontSize(12)
-          .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
           .backgroundColor(this.themeMode === mode ? $r('app.color.brand_primary') : AppTheme.chipBg(this.isDark))
           .fontColor(this.themeMode === mode ? Color.White : AppTheme.textPrimary(this.isDark))
           .borderRadius(14)
@@ -153,88 +115,122 @@ struct SettingsPage {
       }, (mode: string) => mode)
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+    .backgroundColor(AppTheme.cardBg(this.isDark))
+    .borderRadius(14)
   }
 
+  // ==================== 下载 ====================
+
   @Builder
-  concurrencyRow() {
-    Column({ space: 6 }) {
-      Row() {
-        Text('并发分片数')
-          .fontSize(14)
-          .fontColor(AppTheme.textPrimary(this.isDark))
-          .layoutWeight(1)
-        Text(`${this.concurrency}`)
-          .fontSize(14)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.brand_primary'))
+  downloadSection() {
+    Text('下载')
+      .fontSize(12)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(AppTheme.textSecondary(this.isDark))
+      .width('100%')
+      .padding({ left: 4, bottom: 8 })
+
+    Column() {
+      // 并发分片数
+      Column({ space: 4 }) {
+        Row() {
+          Text('并发分片数')
+            .fontSize(15)
+            .fontColor(AppTheme.textPrimary(this.isDark))
+            .layoutWeight(1)
+          Text(`${this.concurrency}`)
+            .fontSize(15)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.brand_primary'))
+        }
+        .width('100%')
+        Slider({ value: this.concurrency, min: 1, max: 8, step: 1, style: SliderStyle.OutSet })
+          .width('100%')
+          .onChange((value: number) => {
+            this.concurrency = Math.round(value);
+            const s = SettingsStore.get();
+            s.concurrency = this.concurrency;
+            s.save();
+          })
       }
       .width('100%')
-      Slider({ value: this.concurrency, min: 1, max: 8, step: 1, style: SliderStyle.OutSet })
-        .width('100%')
-        .onChange((value: number) => {
-          this.concurrency = Math.round(value);
-          const s = SettingsStore.get();
-          s.concurrency = this.concurrency;
-          s.save();
-        })
-    }
-    .width('100%')
-    .padding({ left: 14, right: 14, top: 12, bottom: 8 })
-  }
+      .padding({ left: 16, right: 16, top: 12, bottom: 8 })
 
-  @Builder
-  chunkSizeRow() {
-    Row() {
-      Text('分片大小')
-        .fontSize(14)
-        .fontColor(AppTheme.textPrimary(this.isDark))
-        .layoutWeight(1)
-      Row({ space: 6 }) {
-        ForEach([1, 2, 4], (mb: number) => {
-          Text(`${mb}MB`)
-            .fontSize(12)
-            .padding({ left: 12, right: 12, top: 5, bottom: 5 })
-            .backgroundColor(this.chunkMb === mb ? $r('app.color.brand_primary') : AppTheme.chipBg(this.isDark))
-            .fontColor(this.chunkMb === mb ? Color.White : AppTheme.textPrimary(this.isDark))
-            .borderRadius(14)
-            .onClick(() => {
-              this.chunkMb = mb;
-              const s = SettingsStore.get();
-              s.chunkSize = mb * 1024 * 1024;
-              s.save();
-            })
-        }, (mb: number) => `${mb}`)
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
+
+      // 分片大小
+      Row({ space: 8 }) {
+        Text('分片大小')
+          .fontSize(15)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .layoutWeight(1)
+        Row({ space: 6 }) {
+          ForEach([1, 2, 4], (mb: number) => {
+            Text(`${mb}MB`)
+              .fontSize(12)
+              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+              .backgroundColor(this.chunkMb === mb ? $r('app.color.brand_primary') : AppTheme.chipBg(this.isDark))
+              .fontColor(this.chunkMb === mb ? Color.White : AppTheme.textPrimary(this.isDark))
+              .borderRadius(14)
+              .onClick(() => {
+                this.chunkMb = mb;
+                const s = SettingsStore.get();
+                s.chunkSize = mb * 1024 * 1024;
+                s.save();
+              })
+          }, (mb: number) => `${mb}`)
+        }
       }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
+
+      // 保存目录
+      Row({ space: 8 }) {
+        Text('保存目录')
+          .fontSize(15)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .layoutWeight(1)
+        Text(this.shortDir())
+          .fontSize(11)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 10, bottom: 12 })
+    .backgroundColor(AppTheme.cardBg(this.isDark))
+    .borderRadius(14)
+    .clip(true)
   }
 
-  @Builder
-  saveDirRow() {
-    Row({ space: 8 }) {
-      Text('保存目录')
-        .fontSize(14)
-        .fontColor(AppTheme.textPrimary(this.isDark))
-        .layoutWeight(1)
-      Text(this.shortDir())
-        .fontSize(11)
-        .fontColor(AppTheme.textSecondary(this.isDark))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-    }
-    .width('100%')
-    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-  }
+  // ==================== 通用 ====================
 
   @Builder
-  clipboardRow() {
+  generalSection() {
+    Text('通用')
+      .fontSize(12)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(AppTheme.textSecondary(this.isDark))
+      .width('100%')
+      .padding({ left: 4, bottom: 8 })
+
     Row({ space: 8 }) {
-      Text('剪贴板自动检测')
-        .fontSize(14)
-        .fontColor(AppTheme.textPrimary(this.isDark))
-        .layoutWeight(1)
+      Column({ space: 2 }) {
+        Text('剪贴板自动检测')
+          .fontSize(15)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+        Text('复制分享链接后回到应用自动识别')
+          .fontSize(11)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
       Toggle({ type: ToggleType.Switch, isOn: this.clipboardDetect })
         .onChange((isOn: boolean) => {
           this.clipboardDetect = isOn;
@@ -244,14 +240,16 @@ struct SettingsPage {
         })
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .backgroundColor(AppTheme.cardBg(this.isDark))
+    .borderRadius(14)
   }
 
   private shortDir(): string {
     const dir = this.saveDir;
-    if (dir.length <= 36) {
+    if (dir.length <= 34) {
       return dir;
     }
-    return `…${dir.substring(dir.length - 34)}`;
+    return `…${dir.substring(dir.length - 32)}`;
   }
 }

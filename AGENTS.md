@@ -26,7 +26,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.20` / `versionCode 1000020` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.21` / `versionCode 1000021` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -209,6 +209,19 @@ curl.exe -sS --max-time 300 -X POST `
 ### 3.3 ArkTS / ArkUI 约定
 
 - 使用 **ArkTS 静态类型**：不用 `any`/`unknown`，JSON 响应一律定义 `interface` 后用 `JSON.parse(x) as SomeResp`，字段按需设 `?` 可选。
+- **⚠️ 禁止把「构建 UI 的闭包」当参数传给 `@Builder`**（本项目踩过两次坑）：
+  ```ts
+  // ❌ 错误：sectionContent(title, body) 里 Column() { body() }
+  // ArkTS 的 @Builder 不支持这种"内容回调"，多次调用会共用同一个闭包，
+  // 结果每一组都把全部行渲染一遍（设置页整块内容重复两遍）。
+  this.sectionContent('外观', () => { this.themeRow() })
+  this.sectionContent('下载', () => { this.concurrencyRow() })   // ← 会渲染成两组都是全部内容
+
+  // ✅ 正确：每组写一个独立 @Builder，内容直接内联
+  this.appearanceSection()
+  this.downloadSection()
+  ```
+  传**回调**（`onClick` / `onTap` / `onToggle`）是安全的，只有「用它来生成子组件」不行。
 - 状态管理以现有代码为准：`@State / @Prop / @Link / @StorageLink`，可变业务数据放 `@Component` 的 `@State`，**不要用 `@Builder` 直接渲染会异步刷新的数据**（按值传参不刷新）。
 - 资源与常量：颜色/字符串优先走 `resources/base/element/*.json`；协议常量集中在各 `*ApiImpl.ets` 顶部常量类中。
 - 页面跳转、弹窗、Toast 统一走系统 `router` / `promptAction`，不自造全局单例 UI 控制器。
@@ -286,6 +299,7 @@ curl.exe -sS --max-time 300 -X POST `
 | v1.0.18 | 2026-12-02 | feat | **信息架构重组**：新增「我的」Tab 替代设置 Tab——网盘平台/视频平台分组展示已登录数量、点平台行直接弹半屏登录；设置/关于/调试日志改为三个二级页（router.push）；解析页顶栏去渐变去 APP 图标、链接+平台识别信息合并到输入卡片、状态提示改顶部浮动条（不再插卡片推挤布局）；下载页暂停改图标按钮放直链左侧；设置页新增外观切换（浅色/深色/跟随系统占位） |
 | v1.0.19 | 2026-12-02 | fix | 真机反馈九项：①暂停/继续改图标（pause/play，主色）；②状态提示从顶部移到**底部悬浮**（不遮挡内容、不推挤布局）；③解析按钮 `layoutWeight(1)` 拉长；④「xxx网盘·提取码」并入文件卡片头部（与路径同行）；⑤下载页顶栏去渐变、任务按 **进行中/已完成/失败** 三组分开；⑥我的页两个账号分组**默认折叠**（点标题展开）；⑦设置/关于/调试日志字号 14→15、图标 17→19、行高加大；⑧设置页合并「通用」到「下载」去掉重复分组；⑨底栏 92%→76%（只有 3 个 Tab） |
 | v1.0.20 | 2026-12-02 | fix | 四项反馈：①设置页**删除「视频平台」分组**（与「我的」页重复），只留 外观/下载/通用；②「我的」页网盘+视频**合并到同一张卡片**（中间分隔线，两组各自可折叠）；③首页状态提示**改用 toast**（`@Watch('onStatusChange')`），彻底移除悬浮条与 Stack 包裹；④文件卡片头部改为**网盘名称做主标题**（15px 粗体，比文件名大），分享标题+目录做副标题，不再挤「· 提取码」 |
+| v1.0.21 | 2026-12-02 | fix | **设置页内容重复两遍的根因**：`sectionContent(title, body)` 把「构建 UI 的闭包」传给 `@Builder`，ArkTS 不支持这种内容回调，多次调用共用同一闭包 → 每组都渲染全部行。改为 `appearanceSection()` / `downloadSection()` / `generalSection()` 三个独立 builder，内容各自内联；并写进 AGENTS.md §3.3 作为红线 |
 
 ---
 
