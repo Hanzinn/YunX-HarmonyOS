@@ -14,7 +14,7 @@
 import { picker, fileIo as fs } from '@kit.CoreFileKit';
 import { common, bundleManager } from '@kit.AbilityKit';
 import { promptAction, router } from '@kit.ArkUI';
-import { deviceInfo } from '@kit.BasicServicesKit';
+import { pasteboard, deviceInfo } from '@kit.BasicServicesKit';
 import { DebugLog } from '../common/DebugLog';
 import { AppTheme, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 import { Log } from '../common/Log';
@@ -131,12 +131,20 @@ struct DebugLogPage {
 
   @Builder
   footer() {
-    Row({ space: 10 }) {
-      Text('导出为 txt（保存位置自选，默认在下载/Documents）')
-        .fontSize(11)
+    Row({ space: 8 }) {
+      Text('导出位置自选（默认下载/Documents）；短日志可直接「复制」发我')
+        .fontSize(10)
         .fontColor(AppTheme.textSecondary(this.isDark))
         .layoutWeight(1)
         .maxLines(2)
+      Button('复制')
+        .fontSize(13)
+        .height(38)
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .onClick(() => {
+          this.copyAll();
+        })
       Button(this.exporting ? '导出中…' : '导出')
         .fontSize(14)
         .height(38)
@@ -148,6 +156,24 @@ struct DebugLogPage {
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 10, bottom: 16 })
+  }
+
+  /** 复制全部日志到剪贴板：短日志直接粘贴给开发者，不用先导出文件 */
+  private async copyAll(): Promise<void> {
+    if (this.lines.length === 0) {
+      promptAction.showToast({ message: '没有日志可复制' });
+      return;
+    }
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.lines.join('\n'));
+      const board = pasteboard.getSystemPasteboard();
+      await board.setData(data);
+      promptAction.showToast({ message: `已复制 ${this.lines.length} 行日志` });
+    } catch (e) {
+      const err = e as Error;
+      Log.err('复制日志失败', err);
+      promptAction.showToast({ message: `复制失败：${err.message}` });
+    }
   }
 
   private refresh(): void {

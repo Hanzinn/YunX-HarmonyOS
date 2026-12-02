@@ -590,20 +590,33 @@ export class DownloadEngine {
           return;
         }
         const headers: Record<string, string> = DownloadEngine.copyHeaders(task);
-        if (task.rangeSupported) {
+        // 第一次用官方「断点续传」参数（resumeFrom + maxLimit），失败后回退成手动 Range 头：
+        // 真机上 Baidu CDN 对「只带 Range 头」的请求会整包不回（日志里只有「请求」没有「HTTP」），
+        // 而 resumeFrom 是 netstack 内部实现的分段下载路径，走的是不同的代码分支。
+        const span: number = to - from + 1;
+        const options: http.HttpRequestOptions = {
+          method: http.RequestMethod.GET,
+          header: headers,
+          connectTimeout: 10000,
+          readTimeout: 25000,
+          usingCache: false,
+          expectDataType: http.HttpDataType.ARRAY_BUFFER,
+          // 部分 CDN 的 HTTP/2 + 分段请求会卡住，强制 1.1 更稳（Baidu / 115 / 139 都支持）
+          usingProtocol: http.HttpProtocol.HTTP1_1,
+          maxLimit: span
+        };
+        if (attempt === 0) {
+          options.resumeFrom = from;
+        } else if (task.rangeSupported) {
           headers['Range'] = `bytes=${from}-${to}`;
         }
         request = http.createHttp();
         rt.requests.push(request);
-        Log.info(`[DL] 分片 ${chunk.index} 请求 bytes=${from}-${to} host=${DebugLog.hostOf(task.url)}`);
-        const res = await request.request(task.url, {
-          method: http.RequestMethod.GET,
-          header: headers,
-          connectTimeout: 20000,
-          readTimeout: 60000,
-          usingCache: false,
-          expectDataType: http.HttpDataType.ARRAY_BUFFER
-        });
+        const startedAt: number = Date.now();
+        Log.info(`[DL] 分片 ${chunk.index} 请求 bytes=${from}-${to} host=${DebugLog.hostOf(task.url)} ` +
+          `策略=${attempt === 0 ? 'resumeFrom' : 'range'}`);
+        const res = await request.request(task.url, options);
+        const cost: number = Date.now() - startedAt;
         if (rt.aborted) {
           return;
         }
@@ -616,7 +629,7 @@ export class DownloadEngine {
         }
         const body = res.result as ArrayBuffer;
         const got = body === undefined || body === null ? 0 : body.byteLength;
-        Log.info(`[DL] 分片 ${chunk.index} HTTP ${code} bytes=${got} ct=${DebugLog.hostOf(task.url)}`);
+        Log.info(`[DL] 分片 ${chunk.index} HTTP ${code} bytes=${got} cost=${cost}ms`);
         if (got <= 0) {
           throw new Error(`响应为空（HTTP ${code}）`);
         }
