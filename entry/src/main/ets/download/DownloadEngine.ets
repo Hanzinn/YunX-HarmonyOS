@@ -119,6 +119,8 @@ const HLS_UNSUPPORTED = '这条链接是 HLS（.m3u8）媒体流，鸿蒙版暂�
 
 export class DownloadEngine {
   private static instance: DownloadEngine | null = null;
+  /** 单连接整包下载的上限：netstack 的 maxLimit 最大 100MB，超过只能走流式 */
+  static readonly MAX_BUFFERED_BYTES: number = 100 * 1024 * 1024;
   tasks: DownloadTask[] = [];
   private runtime: Map<string, RuntimeState> = new Map<string, RuntimeState>();
   private loaded: boolean = false;
@@ -295,7 +297,29 @@ export class DownloadEngine {
         }
         task.recalc();
       }
-      await this.runChunks(task, rt);
+      try {
+        await this.runChunks(task, rt);
+      } catch (e) {
+        const err = e as Error;
+        // 真机上 Baidu CDN 对「多分片并发 Range」只放行个别连接，其余 25s 超时；
+        // 单连接整包反而能下。所以分片失败时把任务降级成「单 chunk 全量」再试一次。
+        if (!rt.aborted && task.totalSize > 0 &&
+          task.totalSize <= DownloadEngine.MAX_BUFFERED_BYTES && task.chunks.length > 1) {
+          Log.warn(`[DL] 分片失败，回退单连接整包：${err.message}`);
+          task.rangeSupported = false;
+          task.error = '';
+          this.plan(task);
+          for (let i = 0; i < task.chunks.length; i++) {
+            task.chunks[i].done = 0;
+          }
+          task.recalc();
+          await this.runChunks(task, rt);
+        } else if (rt.aborted) {
+          task.status = TaskStatus.PAUSED;
+        } else {
+          throw new Error(err.message);
+        }
+      }
       if (rt.aborted) {
         task.status = TaskStatus.PAUSED;
       } else {
@@ -309,30 +333,9 @@ export class DownloadEngine {
       }
     } catch (e) {
       const err = e as Error;
-      if (err.message.indexOf(RANGE_UNSUPPORTED) === 0 && !rt.aborted) {
-        // 服务器忽略了 Range：退回单流顺序下载，从头覆盖写，避免偏移写坏文件
-        Log.warn(`任务 ${task.name} 的服务器不支持分片，回退单流下载`);
-        task.rangeSupported = false;
-        this.plan(task);
-        for (let i = 0; i < task.chunks.length; i++) {
-          task.chunks[i].done = 0;
-        }
-        task.recalc();
-        task.error = '';
-        try {
-          await this.runChunks(task, rt);
-          task.recalc();
-          task.status = rt.aborted ? TaskStatus.PAUSED : TaskStatus.DONE;
-        } catch (inner) {
-          const err2 = inner as Error;
-          task.status = TaskStatus.FAILED;
-          task.error = err2.message;
-        }
-      } else {
-        task.status = TaskStatus.FAILED;
-        task.error = err.message;
-        Log.err(`下载任务 ${task.name} 失败`, err);
-      }
+      task.status = TaskStatus.FAILED;
+      task.error = err.message;
+      Log.err(`下载任务 ${task.name} 失败`, err);
     } finally {
       task.recalc();
       this.persist();
@@ -489,6 +492,7 @@ export class DownloadEngine {
       return;
     }
     const size = task.chunkSize > 0 ? task.chunkSize : 2 * 1024 * 1024;
+    task.chunkSize = size;
     const chunks: ChunkState[] = [];
     let start = 0;
     let index = 0;
@@ -541,9 +545,9 @@ export class DownloadEngine {
     }
   }
 
-  /** 取一个分片并写入文件：能按 Range 分片就整块取回，否则退化为流式单流写盘 */
+  /** 取一个分片并写入文件：能整块取回就整块取回，超大文件才退化为流式写盘 */
   private async fetchChunk(task: DownloadTask, rt: RuntimeState, chunk: ChunkState): Promise<void> {
-    if (task.totalSize > 0 && task.rangeSupported) {
+    if (task.totalSize > 0 && task.totalSize <= DownloadEngine.MAX_BUFFERED_BYTES) {
       await this.fetchChunkBuffered(task, rt, chunk);
     } else {
       await this.fetchChunkStreaming(task, rt, chunk);
@@ -590,31 +594,32 @@ export class DownloadEngine {
           return;
         }
         const headers: Record<string, string> = DownloadEngine.copyHeaders(task);
-        // 第一次用官方「断点续传」参数（resumeFrom + maxLimit），失败后回退成手动 Range 头：
-        // 真机上 Baidu CDN 对「只带 Range 头」的请求会整包不回（日志里只有「请求」没有「HTTP」），
-        // 而 resumeFrom 是 netstack 内部实现的分段下载路径，走的是不同的代码分支。
+        // 分片模式带 Range，单连接模式不带；maxLimit 必须显式给足，否则默认 5MB 会把整包响应截断，
+        // 报成「Transferred a partial file」（2300018），看起来像 CDN 断流，其实是本地截的。
         const span: number = to - from + 1;
+        const limit: number = task.rangeSupported
+          ? span
+          : Math.min(task.totalSize, DownloadEngine.MAX_BUFFERED_BYTES);
+        if (task.rangeSupported) {
+          headers['Range'] = `bytes=${from}-${to}`;
+        }
         const options: http.HttpRequestOptions = {
           method: http.RequestMethod.GET,
           header: headers,
           connectTimeout: 10000,
-          readTimeout: 25000,
+          // 单连接要一口气拉完整包，读超时给宽一点；分片只有 2MB，30s 足够
+          readTimeout: task.rangeSupported ? 30000 : 60000,
           usingCache: false,
           expectDataType: http.HttpDataType.ARRAY_BUFFER,
           // 部分 CDN 的 HTTP/2 + 分段请求会卡住，强制 1.1 更稳（Baidu / 115 / 139 都支持）
           usingProtocol: http.HttpProtocol.HTTP1_1,
-          maxLimit: span
+          maxLimit: limit
         };
-        if (attempt === 0) {
-          options.resumeFrom = from;
-        } else if (task.rangeSupported) {
-          headers['Range'] = `bytes=${from}-${to}`;
-        }
         request = http.createHttp();
         rt.requests.push(request);
         const startedAt: number = Date.now();
         Log.info(`[DL] 分片 ${chunk.index} 请求 bytes=${from}-${to} host=${DebugLog.hostOf(task.url)} ` +
-          `策略=${attempt === 0 ? 'resumeFrom' : 'range'}`);
+          `策略=${task.rangeSupported ? 'range' : 'single'}`);
         const res = await request.request(task.url, options);
         const cost: number = Date.now() - startedAt;
         if (rt.aborted) {
@@ -656,6 +661,12 @@ export class DownloadEngine {
         if (err.message.indexOf(RANGE_UNSUPPORTED) === 0) {
           // 交给 start() 统一回退单流，不在这里重试
           throw new Error(err.message);
+        }
+        // 2300018 = 响应体短于 Content-Length（本地 maxLimit 截断或 CDN 断流）：
+        // 在分片模式下几乎必然是「服务端忽略了 Range，回了整包」，直接降级，不再空转重试。
+        const be = e as BusinessError;
+        if (be.code === 2300018 && task.rangeSupported) {
+          throw new Error(`${RANGE_UNSUPPORTED}响应被截断（partial file）`);
         }
         attempt++;
         Log.warn(`分片 ${chunk.index} 第 ${attempt} 次失败：${err.message}`);
