@@ -64,6 +64,8 @@ export class DownloadTask {
   downloaded: number = 0;
   /** 探测出的可用请求头变体名（default / browser-ua / …）；空表示还没探测过 */
   variant: string = '';
+  /** 探测出的协议版本：true = HTTP/2，false = HTTP/1.1 */
+  useHttp2: boolean = false;
 
   recalc(): void {
     let sum = 0;
@@ -93,10 +95,12 @@ export class DownloadTask {
   }
 }
 
-/** 下载请求头变体：用于探测 CDN 到底接受哪一套头 */
+/** 下载请求头变体：用于探测 CDN 到底接受哪一套头 / 哪个协议版本 */
 class DownloadVariant {
   name: string = '';
   headers: Record<string, string> = {};
+  /** true 用 HTTP/2，false 用 HTTP/1.1 */
+  useHttp2: boolean = false;
 }
 
 /** 引擎内部的可变运行时状态（不持久化） */
@@ -177,6 +181,7 @@ export class DownloadEngine {
         t.rangeSupported = item.rangeSupported === undefined ? true : item.rangeSupported;
         t.error = item.error === undefined ? '' : `${item.error}`;
         t.variant = item.variant === undefined ? '' : `${item.variant}`;
+        t.useHttp2 = item.useHttp2 === undefined ? false : item.useHttp2;
         t.status = item.status === undefined ? TaskStatus.PAUSED : item.status;
         const rawChunks = item.chunks;
         const chunks: ChunkState[] = [];
@@ -475,16 +480,17 @@ export class DownloadEngine {
   private async probeVariants(task: DownloadTask): Promise<void> {
     const base: Record<string, string> = task.headers;
     const variants: DownloadVariant[] = [];
-    variants.push(DownloadEngine.variantOf('default', base));
-    variants.push(DownloadEngine.variantOf('browser-ua',
-      DownloadEngine.withHeader(base, 'User-Agent', DownloadEngine.BROWSER_UA)));
-    variants.push(DownloadEngine.variantOf('no-cookie',
-      DownloadEngine.withoutHeader(base, 'Cookie')));
-    variants.push(DownloadEngine.variantOf('browser-ua-no-cookie',
-      DownloadEngine.withHeader(DownloadEngine.withoutHeader(base, 'Cookie'), 'User-Agent',
-        DownloadEngine.BROWSER_UA)));
-    variants.push(DownloadEngine.variantOf('no-referer',
-      DownloadEngine.withoutHeader(base, 'Referer')));
+    // 两个维度：协议版本（H1/H2）× 请求头。手机浏览器（ArkWeb）用的是 HTTP/2 + 浏览器头，先照抄一遍。
+    variants.push(DownloadEngine.variantOf('h1-default', base, false));
+    variants.push(DownloadEngine.variantOf('h2-default', base, true));
+    variants.push(DownloadEngine.variantOf('h2-browser-ua',
+      DownloadEngine.withHeader(base, 'User-Agent', DownloadEngine.BROWSER_UA), true));
+    variants.push(DownloadEngine.variantOf('h2-browser-full',
+      DownloadEngine.browserHeaders(base), true));
+    variants.push(DownloadEngine.variantOf('h1-browser-full',
+      DownloadEngine.browserHeaders(base), false));
+    variants.push(DownloadEngine.variantOf('h2-no-cookie',
+      DownloadEngine.withoutHeader(base, 'Cookie'), true));
 
     for (let i = 0; i < variants.length; i++) {
       const item: DownloadVariant = variants[i];
@@ -500,7 +506,7 @@ export class DownloadEngine {
           readTimeout: 8000,
           usingCache: false,
           expectDataType: http.HttpDataType.ARRAY_BUFFER,
-          usingProtocol: http.HttpProtocol.HTTP1_1,
+          usingProtocol: item.useHttp2 ? http.HttpProtocol.HTTP2 : http.HttpProtocol.HTTP1_1,
           maxLimit: 4096
         }), 10000, () => {
           try {
@@ -517,6 +523,7 @@ export class DownloadEngine {
         if ((code === 200 || code === 206) && got > 0) {
           task.headers = item.headers;
           task.variant = item.name;
+          task.useHttp2 = item.useHttp2;
           Log.info(`[DL] 采用请求头变体：${item.name}`);
           return;
         }
@@ -534,10 +541,24 @@ export class DownloadEngine {
     Log.warn('[DL] 所有请求头变体都没拿到数据，沿用默认头继续尝试');
   }
 
-  private static variantOf(name: string, headers: Record<string, string>): DownloadVariant {
+  /** 尽量模仿 ArkWeb 的请求头：浏览器能下，说明这套头 + HTTP/2 是被 CDN 接受的 */
+  private static browserHeaders(base: Record<string, string>): Record<string, string> {
+    let out = DownloadEngine.withoutHeader(base, 'Cookie');
+    out = DownloadEngine.withoutHeader(out, 'Referer');
+    out['User-Agent'] = DownloadEngine.BROWSER_UA;
+    out['Accept'] = '*/*';
+    out['Accept-Language'] = 'zh-CN,zh;q=0.9,en;q=0.8';
+    out['Accept-Encoding'] = 'gzip, deflate';
+    out['Connection'] = 'keep-alive';
+    return out;
+  }
+
+  private static variantOf(name: string, headers: Record<string, string>,
+    useHttp2: boolean): DownloadVariant {
     const v = new DownloadVariant();
     v.name = name;
     v.headers = headers;
+    v.useHttp2 = useHttp2;
     return v;
   }
 
@@ -752,8 +773,8 @@ export class DownloadEngine {
           readTimeout: task.rangeSupported ? 30000 : 60000,
           usingCache: false,
           expectDataType: http.HttpDataType.ARRAY_BUFFER,
-          // 部分 CDN 的 HTTP/2 + 分段请求会卡住，强制 1.1 更稳（Baidu / 115 / 139 都支持）
-          usingProtocol: http.HttpProtocol.HTTP1_1,
+          // 协议版本按探测结果来：浏览器（ArkWeb）用 H2 能下，说明这个 CDN 的 H1 通道可能本身就有问题
+          usingProtocol: task.useHttp2 ? http.HttpProtocol.HTTP2 : http.HttpProtocol.HTTP1_1,
           maxLimit: limit
         };
         const handle: http.HttpRequest = http.createHttp();
@@ -761,7 +782,7 @@ export class DownloadEngine {
         rt.requests.push(handle);
         const startedAt: number = Date.now();
         Log.info(`[DL] 分片 ${chunk.index} 请求 bytes=${from}-${to} host=${DebugLog.hostOf(task.url)} ` +
-          `策略=${task.rangeSupported ? 'range' : 'single'}`);
+          `策略=${task.rangeSupported ? 'range' : 'single'} proto=${task.useHttp2 ? 'h2' : 'h1'}`);
         const res = await DownloadEngine.withDeadline(handle.request(task.url, options), 90000, () => {
           try {
             handle.destroy();
