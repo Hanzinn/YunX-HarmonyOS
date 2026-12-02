@@ -37,7 +37,8 @@ export struct ResolveView {
   @StorageProp('sys_nav_bar_height') navBarH: number = 20;
   @State input: string = '';
   @State busy: boolean = false;
-  @State statusText: string = '';
+  /** 状态文案只用于内部判断；对外一律走 toast，不再占用页面布局 */
+  @State @Watch('onStatusChange') statusText: string = '';
   @State statusIsError: boolean = false;
   @State recognized: string = '';
   @State parsed: ParsedShare | null = null;
@@ -58,34 +59,25 @@ export struct ResolveView {
   }
 
   build() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      Column() {
-        this.header()
-        Scroll() {
-          Column({ space: 12 }) {
-            this.inputCard()
-            if (this.detail !== null && this.files.length > 0) {
-              this.fileListCard()
-            }
-            if (this.video !== null) {
-              this.videoCard()
-            }
-            this.platformGrid()
+    Column() {
+      this.header()
+      Scroll() {
+        Column({ space: 12 }) {
+          this.inputCard()
+          if (this.detail !== null && this.files.length > 0) {
+            this.fileListCard()
           }
-          .width('100%')
-          .padding({ left: PAD_H, right: PAD_H, top: 12, bottom: this.bottomPad() })
+          if (this.video !== null) {
+            this.videoCard()
+          }
+          this.platformGrid()
         }
-        .layoutWeight(1)
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
+        .width('100%')
+        .padding({ left: PAD_H, right: PAD_H, top: 12, bottom: this.bottomPad() })
       }
-      .width('100%')
-      .height('100%')
-
-      // 状态提示：悬浮在底部，不推挤内容
-      if (this.busy || this.statusText.length > 0) {
-        this.inlineStatus()
-      }
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
     }
     .width('100%')
     .height('100%')
@@ -96,32 +88,16 @@ export struct ResolveView {
     })
   }
 
-  /** 状态提示：悬浮在底部（半透明底 + 左侧图标），不影响内容布局 */
-  @Builder
-  inlineStatus() {
-    Row({ space: 8 }) {
-      if (this.busy) {
-        LoadingProgress()
-          .width(16)
-          .height(16)
-          .color($r('app.color.brand_primary'))
-      } else {
-        SymbolGlyph(this.statusIsError ? $r('sys.symbol.exclamationmark_circle_fill') : $r('sys.symbol.info_circle'))
-          .fontSize(16)
-          .fontColor([this.statusIsError ? $r('app.color.danger') : $r('app.color.brand_primary')])
-      }
-      Text(this.statusText)
-        .fontSize(12)
-        .fontColor(this.statusIsError ? $r('app.color.danger') : AppTheme.textPrimary(this.isDark))
-        .layoutWeight(1)
-        .maxLines(2)
+  /** 状态文案一变就弹 toast：进度提示不占布局，也不再遮挡内容 */
+  private onStatusChange(): void {
+    const text = this.statusText;
+    if (text.length === 0) {
+      return;
     }
-    .width('88%')
-    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-    .margin({ bottom: this.bottomPad() })
-    .backgroundColor(this.isDark ? '#E61B2029' : '#E6FFFFFF')
-    .borderRadius(10)
-    .shadow({ radius: 8, color: this.isDark ? '#40000000' : '#26000000', offsetY: 2 })
+    promptAction.showToast({
+      message: text,
+      duration: this.statusIsError ? 3000 : 1500
+    });
   }
 
   @Builder
@@ -312,25 +288,37 @@ export struct ResolveView {
             this.goBackDir();
           })
         }
-        // 平台与提取码整合到文件卡片头部：与内容一体，不单独占卡片
         if (this.parsed !== null) {
           Image(platformLogo(this.parsed.platform))
-            .width(16)
-            .height(16)
-            .borderRadius(4)
+            .width(22)
+            .height(22)
+            .borderRadius(6)
         }
-        Text(this.headerText())
-          .fontSize(12)
-          .fontColor(AppTheme.textSecondary(this.isDark))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
+        // 平台名做主标题（字号大于文件名），路径做副标题
+        Column({ space: 2 }) {
+          Text(this.platformTitle())
+            .fontSize(15)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(AppTheme.textPrimary(this.isDark))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (this.pathLine().length > 0) {
+            Text(this.pathLine())
+              .fontSize(11)
+              .fontColor(AppTheme.textSecondary(this.isDark))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+
         Text(`${this.files.length} 项`)
           .fontSize(11)
           .fontColor(AppTheme.textSecondary(this.isDark))
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 12, bottom: 8 })
+      .padding({ left: 16, right: 16, top: 12, bottom: 10 })
 
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
 
@@ -553,26 +541,25 @@ export struct ResolveView {
     return contentBottomPad(this.navBarH);
   }
 
-  /** 文件卡片头部文案：平台名 + 提取码 + 当前路径 */
-  private headerText(): string {
-    let text = '';
+  /** 主标题：只显示网盘名称，简洁大气 */
+  private platformTitle(): string {
     if (this.parsed !== null) {
-      text = platformDisplayName(this.parsed.platform);
-      if (this.parsed.pwd.length > 0) {
-        text += ` · 提取码 ${this.parsed.pwd}`;
-      }
-      if (this.detail !== null && this.detail.title.length > 0) {
-        text += ` · ${this.detail.title}`;
-      }
-    } else if (this.detail !== null) {
-      text = this.detail.title;
+      return platformDisplayName(this.parsed.platform);
     }
-    if (this.dirStack.length > 0) {
-      for (let i = 0; i < this.dirStack.length; i++) {
-        text += ` / ${this.dirStack[i].name}`;
-      }
+    return this.detail === null ? '分享文件' : this.detail.title;
+  }
+
+  /** 副标题：分享标题 + 当前目录（提取码不再显示，避免和主标题挤在一起） */
+  private pathLine(): string {
+    const parts: string[] = [];
+    if (this.detail !== null && this.detail.title.length > 0 &&
+      this.detail.title !== this.platformTitle()) {
+      parts.push(this.detail.title);
     }
-    return text;
+    for (let i = 0; i < this.dirStack.length; i++) {
+      parts.push(this.dirStack[i].name);
+    }
+    return parts.join(' / ');
   }
 
   private currentPath(): string {

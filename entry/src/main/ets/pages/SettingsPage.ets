@@ -8,10 +8,8 @@
  */
 
 import { promptAction, router } from '@kit.ArkUI';
-import { bundleManager } from '@kit.AbilityKit';
 import { SettingsStore } from '../common/SettingsStore';
 import { AppTheme } from '../common/SystemBar';
-import { VideoPlatform, videoPlatformDisplayName } from '../platform/NetdiskApi';
 
 @Entry
 @Component
@@ -24,8 +22,6 @@ struct SettingsPage {
   @State clipboardDetect: boolean = true;
   @State themeMode: string = 'system';
   @State cookieVersion: number = 0;
-  @State editingVideo: VideoPlatform = VideoPlatform.BILIBILI;
-  @State videoCookieText: string = '';
 
   aboutToAppear(): void {
     const s = SettingsStore.get();
@@ -47,10 +43,9 @@ struct SettingsPage {
             this.concurrencyRow()
             this.chunkSizeRow()
             this.saveDirRow()
-            this.clipboardRow()
           })
-          this.sectionContent('视频平台', () => {
-            this.videoCookieRows()
+          this.sectionContent('通用', () => {
+            this.clipboardRow()
           })
         }
         .width('100%')
@@ -252,58 +247,11 @@ struct SettingsPage {
     .padding({ left: 14, right: 14, top: 12, bottom: 12 })
   }
 
-  @Builder
-  videoCookieRows() {
-    ForEach(this.videoPlatforms(), (p: VideoPlatform, index: number) => {
-      Row({ space: 10 }) {
-        Text(videoPlatformDisplayName(p))
-          .fontSize(14)
-          .fontColor(AppTheme.textPrimary(this.isDark))
-          .layoutWeight(1)
-        Text(SettingsStore.get().getVideoCookie(p).length > 0 ? '已设置' : '未设置')
-          .fontSize(11)
-          .fontColor(SettingsStore.get().getVideoCookie(p).length > 0 ? $r('app.color.success') : AppTheme.textSecondary(this.isDark))
-      }
-      .width('100%')
-      .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-      .onClick(() => {
-        this.editingVideo = p;
-        this.videoCookieText = SettingsStore.get().getVideoCookie(p);
-        this.showVideoSheet();
-      })
-      if (index < this.videoPlatforms().length - 1) {
-        Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 14 })
-      }
-    }, (p: VideoPlatform) => `${p}_${this.cookieVersion}`)
-  }
-
-  private showVideoSheet(): void {
-    // 简化为弹窗编辑
-    promptAction.showDialog({
-      title: `${videoPlatformDisplayName(this.editingVideo)} Cookie`,
-      message: '请到浏览器复制 Cookie 后粘贴到下方输入框',
-      buttons: [{ text: '取消', color: '#8A93A6' }]
-    }).catch(() => {
-    });
-  }
-
   private shortDir(): string {
     const dir = this.saveDir;
     if (dir.length <= 36) {
       return dir;
     }
     return `…${dir.substring(dir.length - 34)}`;
-  }
-
-  private videoPlatforms(): VideoPlatform[] {
-    return [
-      VideoPlatform.BILIBILI,
-      VideoPlatform.XHS,
-      VideoPlatform.PIXIV,
-      VideoPlatform.DOUYIN,
-      VideoPlatform.KUAISHOU,
-      VideoPlatform.WEIBO,
-      VideoPlatform.ACFUN
-    ];
   }
 }

@@ -31,8 +31,7 @@ export struct ProfileView {
       this.header()
       Scroll() {
         Column({ space: 14 }) {
-          this.netdiskSection()
-          this.videoSection()
+          this.accountsCard()
           this.entrySection()
         }
         .width('100%')
@@ -84,11 +83,12 @@ export struct ProfileView {
     })
   }
 
-  // ---------- 网盘平台分组（默认折叠） ----------
+  // ---------- 账号卡片：网盘 + 视频 合并为一个卡片 ----------
 
   @Builder
-  netdiskSection() {
+  accountsCard() {
     Column({ space: 0 }) {
+      // 网盘平台
       this.sectionHeader(
         '网盘平台',
         `${this.loggedNetdiskCount()} / ${PlatformRegistry.allPlatforms().length} 已登录`,
@@ -97,7 +97,6 @@ export struct ProfileView {
           this.netdiskExpanded = !this.netdiskExpanded;
         }
       )
-
       if (this.netdiskExpanded) {
         Column() {
           ForEach(PlatformRegistry.allPlatforms(), (p: SharePlatform, index: number) => {
@@ -116,19 +115,11 @@ export struct ProfileView {
           }, (p: SharePlatform) => `${p}_${this.cookieVersion}`)
         }
         .width('100%')
-        .backgroundColor(AppTheme.cardBg(this.isDark))
-        .borderRadius(14)
-        .clip(true)
       }
-    }
-    .width('100%')
-  }
 
-  // ---------- 视频平台分组（默认折叠） ----------
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 14, right: 14 })
 
-  @Builder
-  videoSection() {
-    Column({ space: 0 }) {
+      // 视频平台
       this.sectionHeader(
         '视频平台',
         `${this.loggedVideoCount()} / ${this.videoPlatforms().length} 已设置`,
@@ -137,7 +128,6 @@ export struct ProfileView {
           this.videoExpanded = !this.videoExpanded;
         }
       )
-
       if (this.videoExpanded) {
         Column() {
           ForEach(this.videoPlatforms(), (p: VideoPlatform, index: number) => {
@@ -155,12 +145,12 @@ export struct ProfileView {
           }, (p: VideoPlatform) => `${p}_${this.cookieVersion}`)
         }
         .width('100%')
-        .backgroundColor(AppTheme.cardBg(this.isDark))
-        .borderRadius(14)
-        .clip(true)
       }
     }
     .width('100%')
+    .backgroundColor(AppTheme.cardBg(this.isDark))
+    .borderRadius(14)
+    .clip(true)
   }
 
   // ---------- 分组头（可折叠） ----------
