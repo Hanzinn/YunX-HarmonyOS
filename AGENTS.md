@@ -26,7 +26,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.7` / `versionCode 1000007` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.8` / `versionCode 1000008` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -273,6 +273,7 @@ curl.exe -sS --max-time 300 -X POST `
 | v1.0.5 | 2026-12-02 | feat | 新增调试日志：`common/DebugLog.ets` 800 条环形缓冲（`Log.*` 双写 hilog + 内存），`pages/DebugLogPage.ets` 设置 → 关于 → 调试日志（每秒刷新、按级别着色、清空、导出 txt 到用户自选目录）；`DownloadEngine` 记录新建/开始/规划/探测/每个分片（bytes 区间 / HTTP 码 / 字节数 / 主机）/暂停/结束，`HttpClient` 记录 4xx/5xx |
 | v1.0.6 | 2026-12-02 | fix | 真机日志确认「6 个分片请求全部发出但无一回包」（netstack 内挂起）：首轮改用 `resumeFrom` + `maxLimit` 的官方分段参数、失败回退手动 `Range`；强制 `usingProtocol: HTTP1_1`；超时收紧到 10s/25s 并记录 `cost`；日志页新增「复制」到剪贴板 |
 | v1.0.7 | 2026-12-02 | fix | 日志出现 `Transferred a partial file`（2300018）证明 **CDN 忽略 Range、回 200 整包**，被本地 `maxLimit` 截断；改为「分片批次失败自动降级单连接整包」（≤100MB），2300018 立即触发降级不再空转重试，删除实测不可用的 `resumeFrom`，单连接 `maxLimit` 取整包大小、读超时 60s，默认并发 8→4，`plan()` 写回 `chunkSize` |
+| v1.0.8 | 2026-12-02 | fix | 降级时旧 worker 未退出（日志里「策略=single 但 bytes 还是旧区间」）：引入 `rt.generation` 代次取消 + 销毁在途句柄；请求加 180s 总死线（netstack readTimeout 会被滴流续命，曾挂 10 分钟）；百度取链后不再立即删转存文件；百度直链头补 `Referer` / `Accept-Encoding: identity`；下载卡片新增「直链」按钮便于浏览器对照验证 |
 
 ---
 

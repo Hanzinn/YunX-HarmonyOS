@@ -107,6 +107,11 @@ class RuntimeState {
   speed: number = 0;
   /** 在途的 http 句柄：pause 时直接 destroy 才能真正中断流式下载 */
   requests: http.HttpRequest[] = [];
+  /**
+   * 执行代次：降级/重排分片时 +1，旧批次（仍在 await 的 worker）看到代次变了就自行退出，
+   * 否则旧 chunk 对象会拿着失效的 offset 继续写盘，把文件写花。
+   */
+  generation: number = 0;
 }
 
 const TASKS_KEY = 'download_tasks';
@@ -308,6 +313,17 @@ export class DownloadEngine {
           Log.warn(`[DL] 分片失败，回退单连接整包：${err.message}`);
           task.rangeSupported = false;
           task.error = '';
+          // 换一代：让还在 await 的旧 worker 直接退出，并销毁它们的在途请求，
+          // 否则旧 chunk 会拿着失效 offset 继续写盘（日志里那几条「策略=single 但 bytes 还是旧区间」就是它们）。
+          rt.generation++;
+          for (let i = 0; i < rt.requests.length; i++) {
+            try {
+              rt.requests[i].destroy();
+            } catch (e2) {
+              // 已结束
+            }
+          }
+          rt.requests = [];
           this.plan(task);
           for (let i = 0; i < task.chunks.length; i++) {
             task.chunks[i].done = 0;
@@ -513,10 +529,11 @@ export class DownloadEngine {
   /** 按并发上限把分片跑完 */
   private async runChunks(task: DownloadTask, rt: RuntimeState): Promise<void> {
     const limit = Math.max(1, Math.min(32, SettingsStore.get().concurrency));
+    const gen: number = rt.generation;
     let cursor = 0;
     const workers: Promise<void>[] = [];
     for (let w = 0; w < limit; w++) {
-      workers.push(this.worker(task, rt, () => {
+      workers.push(this.worker(task, rt, gen, () => {
         while (cursor < task.chunks.length && task.chunks[cursor].finished()) {
           cursor++;
         }
@@ -531,9 +548,9 @@ export class DownloadEngine {
     await Promise.all(workers);
   }
 
-  private async worker(task: DownloadTask, rt: RuntimeState,
+  private async worker(task: DownloadTask, rt: RuntimeState, gen: number,
     next: () => ChunkState | null): Promise<void> {
-    while (!rt.aborted) {
+    while (!rt.aborted && rt.generation === gen) {
       const chunk = next();
       if (chunk === null) {
         return;
@@ -541,16 +558,17 @@ export class DownloadEngine {
       if (chunk.finished()) {
         continue;
       }
-      await this.fetchChunk(task, rt, chunk);
+      await this.fetchChunk(task, rt, chunk, gen);
     }
   }
 
   /** 取一个分片并写入文件：能整块取回就整块取回，超大文件才退化为流式写盘 */
-  private async fetchChunk(task: DownloadTask, rt: RuntimeState, chunk: ChunkState): Promise<void> {
+  private async fetchChunk(task: DownloadTask, rt: RuntimeState, chunk: ChunkState,
+    gen: number): Promise<void> {
     if (task.totalSize > 0 && task.totalSize <= DownloadEngine.MAX_BUFFERED_BYTES) {
-      await this.fetchChunkBuffered(task, rt, chunk);
+      await this.fetchChunkBuffered(task, rt, chunk, gen);
     } else {
-      await this.fetchChunkStreaming(task, rt, chunk);
+      await this.fetchChunkStreaming(task, rt, chunk, gen);
     }
   }
 
@@ -583,9 +601,10 @@ export class DownloadEngine {
    * 而 request() 能拿到明确的 responseCode 和完整 body。2MB 分片的峰值内存
    * 只有「并发数 × 2MB」，对手机完全可接受。
    */
-  private async fetchChunkBuffered(task: DownloadTask, rt: RuntimeState, chunk: ChunkState): Promise<void> {
+  private async fetchChunkBuffered(task: DownloadTask, rt: RuntimeState, chunk: ChunkState,
+    gen: number): Promise<void> {
     let attempt = 0;
-    while (attempt <= MAX_RETRY && !rt.aborted) {
+    while (attempt <= MAX_RETRY && !rt.aborted && rt.generation === gen) {
       let request: http.HttpRequest | null = null;
       try {
         const from = chunk.start + chunk.done;
@@ -615,14 +634,21 @@ export class DownloadEngine {
           usingProtocol: http.HttpProtocol.HTTP1_1,
           maxLimit: limit
         };
-        request = http.createHttp();
-        rt.requests.push(request);
+        const handle: http.HttpRequest = http.createHttp();
+        request = handle;
+        rt.requests.push(handle);
         const startedAt: number = Date.now();
         Log.info(`[DL] 分片 ${chunk.index} 请求 bytes=${from}-${to} host=${DebugLog.hostOf(task.url)} ` +
           `策略=${task.rangeSupported ? 'range' : 'single'}`);
-        const res = await request.request(task.url, options);
+        const res = await DownloadEngine.withDeadline(handle.request(task.url, options), 180000, () => {
+          try {
+            handle.destroy();
+          } catch (e) {
+            // 已销毁
+          }
+        });
         const cost: number = Date.now() - startedAt;
-        if (rt.aborted) {
+        if (rt.aborted || rt.generation !== gen) {
           return;
         }
         const code = res.responseCode as number;
@@ -655,7 +681,7 @@ export class DownloadEngine {
         return;
       } catch (e) {
         const err = e as Error;
-        if (rt.aborted) {
+        if (rt.aborted || rt.generation !== gen) {
           return;
         }
         if (err.message.indexOf(RANGE_UNSUPPORTED) === 0) {
@@ -692,9 +718,10 @@ export class DownloadEngine {
   }
 
   /** 大小未知：只能边收边写（无法预估分片边界），进度按已写入字节算 */
-  private async fetchChunkStreaming(task: DownloadTask, rt: RuntimeState, chunk: ChunkState): Promise<void> {
+  private async fetchChunkStreaming(task: DownloadTask, rt: RuntimeState, chunk: ChunkState,
+    gen: number): Promise<void> {
     let attempt = 0;
-    while (attempt <= MAX_RETRY && !rt.aborted) {
+    while (attempt <= MAX_RETRY && !rt.aborted && rt.generation === gen) {
       let file: fs.File | null = null;
       let request: http.HttpRequest | null = null;
       try {
@@ -737,6 +764,9 @@ export class DownloadEngine {
           usingCache: false
         });
 
+        if (rt.aborted || rt.generation !== gen) {
+          return;
+        }
         if (writeError.length > 0) {
           throw new Error(writeError);
         }
@@ -747,7 +777,7 @@ export class DownloadEngine {
         return;
       } catch (e) {
         const err = e as Error;
-        if (rt.aborted) {
+        if (rt.aborted || rt.generation !== gen) {
           return;
         }
         attempt++;
@@ -800,6 +830,44 @@ export class DownloadEngine {
   private static sleep(ms: number): Promise<void> {
     return new Promise<void>((resolve: () => void) => {
       setTimeout(() => resolve(), ms);
+    });
+  }
+
+  /**
+   * 给请求套一个「总时长」死线。
+   * netstack 的 readTimeout 只约束单次读，遇到「连上了但几乎不发数据」的连接会一直挂着
+   * （真机上出现过 10 分钟才报 Failed to receive data）。这里到点主动 destroy 并报错。
+   */
+  private static withDeadline<T>(work: Promise<T>, ms: number, onTimeout: () => void): Promise<T> {
+    return new Promise<T>((resolve: (value: T) => void, reject: (reason: Error) => void) => {
+      let settled: boolean = false;
+      const timer = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        try {
+          onTimeout();
+        } catch (e) {
+          // 句柄可能已释放
+        }
+        reject(new Error(`请求超时（${Math.round(ms / 1000)}s 无完整响应）`));
+      }, ms);
+      work.then((value: T) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      }).catch((e: Error) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        reject(e);
+      });
     });
   }
 

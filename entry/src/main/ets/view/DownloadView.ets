@@ -4,6 +4,7 @@
  */
 
 import { promptAction } from '@kit.ArkUI';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { DownloadEngine, DownloadTask, TaskStatus } from '../download/DownloadEngine';
 import { SettingsStore } from '../common/SettingsStore';
 import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
@@ -206,6 +207,15 @@ export struct DownloadView {
               this.refresh();
             })
         }
+        Button('直链')
+          .fontSize(12)
+          .height(28)
+          .backgroundColor(AppTheme.chipBg(this.isDark))
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .borderRadius(8)
+          .onClick(() => {
+            this.copyLink(task);
+          })
         Button('删除')
           .fontSize(12)
           .height(28)
@@ -224,6 +234,18 @@ export struct DownloadView {
     .padding(14)
     .backgroundColor(AppTheme.cardBg(this.isDark))
     .borderRadius(16)
+  }
+
+  /** 复制任务直链：用来在手机浏览器里对照验证「是 App 网络层问题还是 CDN/账号问题」 */
+  private async copyLink(task: DownloadTask): Promise<void> {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, task.url);
+      await pasteboard.getSystemPasteboard().setData(data);
+      promptAction.showToast({ message: '直链已复制（含签名，请勿外传）' });
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: `复制失败：${err.message}` });
+    }
   }
 
   private statusEmoji(task: DownloadTask): string {

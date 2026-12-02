@@ -383,6 +383,11 @@ export class BaiduApi implements NetdiskApi {
     headers['User-Agent'] = BaiduConstants.UA_NETDISK;
     // 直链校验依赖 BDUSS 登录态：下载时必须带同一份 Cookie
     headers['Cookie'] = trimCookie;
+    // 真机上不带宽带 Referer 时 CDN 会「连上但不回包」；Accept-Encoding 关掉 gzip，
+    // 否则大包 + Range 会让 netstack 的长度校验报 partial file。
+    headers['Referer'] = 'https://pan.baidu.com/';
+    headers['Accept'] = '*/*';
+    headers['Accept-Encoding'] = 'identity';
     entry.headers = headers;
     return entry;
   }
@@ -439,8 +444,10 @@ export class BaiduApi implements NetdiskApi {
       }
     }
 
-    // 5) 清理临时转存（无论取链成败都清；失败只记日志，绝不影响返回值）
-    await this.cleanupTransferred(transferred.path, tempDir, cookie);
+    // 5) 不在取链后立刻删转存文件：真机上「删完再下」会在几百 KB 后停住（partial file / 超时），
+    //    说明部分 CDN 节点仍会校验文件是否存在。这里改成保留文件、只记日志；
+    //    盘内残留由「YunX临时转存」目录承载，后续可做启动时清理。
+    Log.info(`百度转存文件暂不删除：${transferred.path}`);
     return attempt;
   }
 
