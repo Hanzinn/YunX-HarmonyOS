@@ -2,40 +2,54 @@
  * YunX (云析) 鸿蒙版 - 我的页
  * Copyright (C) 2026 CYQawa  (AGPL-3.0)
  *
- * 「我的」替代原设置 Tab：
- * - 顶部是账号分组：网盘平台 / 视频平台，每组显示已登录数量，点平台行直接弹半屏登录；
- * - 下方是入口列表：设置 / 关于 / 调试日志，均为二级页（router.push）。
+ * 结构：
+ *   账号中心（标题 + 管理按钮 + 两条统计行，横线分隔）
+ *   设置 / 关于 / 调试日志（三个二级页入口）
+ *
+ * 账号列表本身不在这里展开，点「管理」进 pages/AccountsPage 看完整列表，
+ * 避免首页被十几个平台行撑长。
  */
 
-import { promptAction, router } from '@kit.ArkUI';
+import { router } from '@kit.ArkUI';
 import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
-import { platformDisplayName, platformLogo, SharePlatform } from '../model/Platform';
-import { VideoPlatform, videoPlatformDisplayName } from '../platform/NetdiskApi';
+import { Type, Weight } from '../common/Type';
 import { PlatformRegistry } from '../platform/PlatformRegistry';
+import { VideoPlatform } from '../platform/NetdiskApi';
 import { SettingsStore } from '../common/SettingsStore';
-import { LoginSheet } from './LoginSheet';
 
 @Component
 export struct ProfileView {
   @StorageProp('isDarkMode') isDark: boolean = false;
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
   @StorageProp('sys_nav_bar_height') navBarH: number = 20;
-  @State cookieVersion: number = 0;
-  @State showLogin: boolean = false;
-  @State loginPlatform: SharePlatform = SharePlatform.QUARK;
-  @State netdiskExpanded: boolean = false;
-  @State videoExpanded: boolean = false;
+  @StorageLink('accountVersion') @Watch('onAccountChanged') cookieVersion: number = 0;
+  /** 登录计数放 @State：@Builder 里直接调方法不会随 StorageLink 变化刷新 */
+  @State netdiskCount: number = 0;
+  @State videoCount: number = 0;
+
+  aboutToAppear(): void {
+    this.refreshCounts();
+  }
+
+  onAccountChanged(): void {
+    this.refreshCounts();
+  }
+
+  private refreshCounts(): void {
+    this.netdiskCount = this.loggedNetdiskCount();
+    this.videoCount = this.loggedVideoCount();
+  }
 
   build() {
     Column() {
       this.header()
       Scroll() {
-        Column({ space: 14 }) {
-          this.accountsCard()
-          this.entrySection()
+        Column({ space: 16 }) {
+          this.accountCenterCard()
+          this.entryCard()
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: this.bottomPad() })
+        .padding({ left: 16, right: 16, top: 8, bottom: this.bottomPad() })
       }
       .layoutWeight(1)
       .scrollBar(BarState.Off)
@@ -43,11 +57,6 @@ export struct ProfileView {
     }
     .width('100%')
     .height('100%')
-    .bindSheet(this.showLogin, this.loginSheetBuilder(), {
-      height: SheetSize.LARGE,
-      dragBar: true,
-      backgroundColor: AppTheme.cardBg(this.isDark)
-    })
   }
 
   @Builder
@@ -56,8 +65,8 @@ export struct ProfileView {
       Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
       Row() {
         Text('我的')
-          .fontSize(22)
-          .fontWeight(FontWeight.Bold)
+          .fontSize(Type.display)
+          .fontWeight(Weight.strong)
           .fontColor(AppTheme.textPrimary(this.isDark))
       }
       .width('100%')
@@ -67,188 +76,135 @@ export struct ProfileView {
     .width('100%')
   }
 
+  /** 账号中心：标题 + 管理按钮，下面是两条统计行 */
   @Builder
-  loginSheetBuilder() {
-    LoginSheet({
-      platform: this.loginPlatform,
-      onSaved: (cookie: string) => {
-        SettingsStore.get().setCookie(this.loginPlatform, cookie);
-        this.cookieVersion++;
-        this.showLogin = false;
-        promptAction.showToast({ message: `${platformDisplayName(this.loginPlatform)}登录成功` });
-      },
-      onClose: () => {
-        this.showLogin = false;
-      }
-    })
-  }
-
-  // ---------- 账号卡片：网盘 + 视频 合并为一个卡片 ----------
-
-  @Builder
-  accountsCard() {
+  accountCenterCard() {
     Column({ space: 0 }) {
-      // 网盘平台
-      this.sectionHeader(
-        '网盘平台',
-        `${this.loggedNetdiskCount()} / ${PlatformRegistry.allPlatforms().length} 已登录`,
-        this.netdiskExpanded,
-        () => {
-          this.netdiskExpanded = !this.netdiskExpanded;
+      // 第一层：标题 + 管理
+      Row({ space: 8 }) {
+        Column({ space: 2 }) {
+          Text('账号中心')
+            .fontSize(Type.head)
+            .fontWeight(Weight.strong)
+            .fontColor(AppTheme.textPrimary(this.isDark))
+          Text('登录后可直接解析对应平台的分享')
+            .fontSize(Type.cap)
+            .fontColor(AppTheme.textSecondary(this.isDark))
         }
-      )
-      if (this.netdiskExpanded) {
-        Column() {
-          ForEach(PlatformRegistry.allPlatforms(), (p: SharePlatform, index: number) => {
-            this.accountRow(
-              platformLogo(p),
-              platformDisplayName(p),
-              SettingsStore.get().getCookie(p).length > 0,
-              () => {
-                this.loginPlatform = p;
-                this.showLogin = true;
-              }
-            )
-            if (index < PlatformRegistry.allPlatforms().length - 1) {
-              Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 52 })
-            }
-          }, (p: SharePlatform) => `${p}_${this.cookieVersion}`)
-        }
-        .width('100%')
-      }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
 
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 14, right: 14 })
-
-      // 视频平台
-      this.sectionHeader(
-        '视频平台',
-        `${this.loggedVideoCount()} / ${this.videoPlatforms().length} 已设置`,
-        this.videoExpanded,
-        () => {
-          this.videoExpanded = !this.videoExpanded;
-        }
-      )
-      if (this.videoExpanded) {
-        Column() {
-          ForEach(this.videoPlatforms(), (p: VideoPlatform, index: number) => {
-            this.accountRow(
-              this.videoIcon(p),
-              videoPlatformDisplayName(p),
-              SettingsStore.get().getVideoCookie(p).length > 0,
-              () => {
-                promptAction.showToast({ message: '请到「设置 → 视频平台」粘贴 Cookie' });
-              }
-            )
-            if (index < this.videoPlatforms().length - 1) {
-              Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 52 })
-            }
-          }, (p: VideoPlatform) => `${p}_${this.cookieVersion}`)
-        }
-        .width('100%')
+        Button('管理')
+          .fontSize(Type.cap)
+          .height(30)
+          .padding({ left: 14, right: 14 })
+          .backgroundColor(AppTheme.chipBg(this.isDark))
+          .fontColor($r('app.color.brand_primary'))
+          .borderRadius(15)
+          .onClick(() => {
+            router.pushUrl({ url: 'pages/AccountsPage' });
+          })
       }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 16, bottom: 14 })
+
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16, right: 16 })
+
+      // 第二层：网盘平台统计
+      this.statRow('网盘平台', this.netdiskCount, PlatformRegistry.allPlatforms().length, '已登录')
+
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16, right: 16 })
+
+      // 第三层：视频平台统计
+      this.statRow('视频平台', this.videoCount, this.videoPlatforms().length, '已设置')
     }
     .width('100%')
     .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(14)
+    .borderRadius(16)
     .clip(true)
   }
 
-  // ---------- 分组头（可折叠） ----------
-
+  /** 统计行：名称 + 已登录/总数 + 细进度条 */
   @Builder
-  sectionHeader(title: string, count: string, expanded: boolean, onToggle: () => void) {
-    Row({ space: 8 }) {
-      Text(title)
-        .fontSize(13)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(AppTheme.textSecondary(this.isDark))
-        .layoutWeight(1)
-      Text(count)
-        .fontSize(11)
-        .fontColor(AppTheme.textSecondary(this.isDark))
-      SymbolGlyph(expanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
-        .fontSize(14)
-        .fontColor([AppTheme.textSecondary(this.isDark)])
-    }
-    .width('100%')
-    .padding({ left: 4, right: 4, top: 10, bottom: 10 })
-    .onClick(() => {
-      onToggle();
-    })
-  }
-
-  // ---------- 账号行 ----------
-
-  @Builder
-  accountRow(icon: Resource, name: string, loggedIn: boolean, onTap: () => void) {
+  statRow(label: string, done: number, total: number, unit: string) {
     Row({ space: 12 }) {
-      Image(icon)
-        .width(28)
-        .height(28)
-        .borderRadius(7)
-      Text(name)
-        .fontSize(14)
+      Text(label)
+        .fontSize(Type.body)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .layoutWeight(1)
-      Text(loggedIn ? '已登录' : '未登录')
-        .fontSize(11)
-        .fontColor(loggedIn ? $r('app.color.success') : AppTheme.textSecondary(this.isDark))
-      SymbolGlyph($r('sys.symbol.chevron_right'))
-        .fontSize(14)
-        .fontColor([AppTheme.textSecondary(this.isDark)])
+
+      Text(`${done} / ${total} ${unit}`)
+        .fontSize(Type.sub)
+        .fontColor(done > 0 ? $r('app.color.success') : AppTheme.textSecondary(this.isDark))
+
+      // 细进度条，直观看出登录了几个
+      Stack({ alignContent: Alignment.Start }) {
+        Row()
+          .width('100%')
+          .height(4)
+          .backgroundColor(AppTheme.divider(this.isDark))
+          .borderRadius(2)
+        Row()
+          .width(total > 0 ? `${Math.round(done / total * 100)}%` : '0%')
+          .height(4)
+          .backgroundColor($r('app.color.brand_primary'))
+          .borderRadius(2)
+      }
+      .width(48)
+      .height(4)
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-    .onClick(() => {
-      onTap();
-    })
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
   }
 
-  // ---------- 设置 / 关于 / 调试日志 ----------
-
+  /** 设置 / 关于 / 调试日志 */
   @Builder
-  entrySection() {
+  entryCard() {
     Column() {
-      this.entryRow($r('sys.symbol.gearshape'), '设置', () => {
+      this.entryRow($r('sys.symbol.gearshape'), '设置', '外观、下载参数、剪贴板', () => {
         router.pushUrl({ url: 'pages/SettingsPage' });
       })
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 52 })
-      this.entryRow($r('sys.symbol.info_circle'), '关于', () => {
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 54 })
+      this.entryRow($r('sys.symbol.info_circle'), '关于', '版本信息与开源许可', () => {
         router.pushUrl({ url: 'pages/AboutPage' });
       })
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 52 })
-      this.entryRow($r('sys.symbol.doc_text'), '调试日志', () => {
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 54 })
+      this.entryRow($r('sys.symbol.doc_text'), '调试日志', '查看解析与下载过程，可导出', () => {
         router.pushUrl({ url: 'pages/DebugLogPage' });
       })
     }
     .width('100%')
     .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(14)
+    .borderRadius(16)
     .clip(true)
   }
 
   @Builder
-  entryRow(icon: Resource, title: string, onTap: () => void) {
+  entryRow(icon: Resource, title: string, desc: string, onTap: () => void) {
     Row({ space: 12 }) {
       SymbolGlyph(icon)
-        .fontSize(19)
+        .fontSize(18)
         .fontColor([AppTheme.textPrimary(this.isDark)])
-      Text(title)
-        .fontSize(15)
-        .fontColor(AppTheme.textPrimary(this.isDark))
-        .layoutWeight(1)
+      Column({ space: 2 }) {
+        Text(title)
+          .fontSize(Type.body)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+        Text(desc)
+          .fontSize(Type.cap)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
       SymbolGlyph($r('sys.symbol.chevron_right'))
-        .fontSize(15)
+        .fontSize(14)
         .fontColor([AppTheme.textSecondary(this.isDark)])
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 15, bottom: 15 })
+    .padding({ left: 16, right: 16, top: 13, bottom: 13 })
     .onClick(() => {
       onTap();
     })
   }
-
-  // ---------- 工具方法 ----------
 
   private loggedNetdiskCount(): number {
     let n = 0;
@@ -282,27 +238,6 @@ export struct ProfileView {
       VideoPlatform.WEIBO,
       VideoPlatform.ACFUN
     ];
-  }
-
-  private videoIcon(p: VideoPlatform): Resource {
-    switch (p) {
-      case VideoPlatform.BILIBILI:
-        return $r('app.media.logo_bilibili');
-      case VideoPlatform.XHS:
-        return $r('app.media.logo_xhs');
-      case VideoPlatform.PIXIV:
-        return $r('app.media.logo_pixiv');
-      case VideoPlatform.DOUYIN:
-        return $r('app.media.logo_douyin');
-      case VideoPlatform.KUAISHOU:
-        return $r('app.media.logo_kuaishou');
-      case VideoPlatform.WEIBO:
-        return $r('app.media.logo_weibo');
-      case VideoPlatform.ACFUN:
-        return $r('app.media.logo_acfun');
-      default:
-        return $r('app.media.app_icon');
-    }
   }
 
   private bottomPad(): number {

@@ -17,6 +17,7 @@ import { promptAction, router } from '@kit.ArkUI';
 import { pasteboard, deviceInfo } from '@kit.BasicServicesKit';
 import { DebugLog } from '../common/DebugLog';
 import { AppTheme, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
+import { Type, Weight } from '../common/Type';
 import { Log } from '../common/Log';
 
 @Entry
@@ -49,10 +50,10 @@ struct DebugLogPage {
       if (this.lines.length === 0) {
         Column({ space: 10 }) {
           Text('还没有日志')
-            .fontSize(14)
+            .fontSize(Type.body)
             .fontColor(AppTheme.textPrimary(this.isDark))
           Text('去解析页点一次下载，再回来这里看请求过程')
-            .fontSize(12)
+            .fontSize(Type.sub)
             .fontColor(AppTheme.textSecondary(this.isDark))
         }
         .width('100%')
@@ -63,7 +64,7 @@ struct DebugLogPage {
           ForEach(this.lines, (line: string, index: number) => {
             ListItem() {
               Text(line)
-                .fontSize(10)
+                .fontSize(Type.cap)
                 .fontFamily('monospace')
                 .fontColor(this.lineColor(line))
                 .width('100%')
@@ -89,7 +90,7 @@ struct DebugLogPage {
       Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
       Row({ space: 10 }) {
         Button('返回')
-          .fontSize(13)
+          .fontSize(Type.sub)
           .height(32)
           .backgroundColor(Color.Transparent)
           .fontColor(Color.White)
@@ -98,17 +99,17 @@ struct DebugLogPage {
           })
         Column({ space: 1 }) {
           Text('调试日志')
-            .fontSize(18)
+            .fontSize(Type.head)
             .fontWeight(FontWeight.Bold)
             .fontColor(Color.White)
           Text(`${this.lines.length} 行 · 每 1 秒刷新`)
-            .fontSize(11)
+            .fontSize(Type.cap)
             .fontColor(AppTheme.headerSubText())
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
         Button('清空')
-          .fontSize(12)
+          .fontSize(Type.sub)
           .height(30)
           .backgroundColor('#33FFFFFF')
           .fontColor(Color.White)
@@ -133,12 +134,12 @@ struct DebugLogPage {
   footer() {
     Row({ space: 8 }) {
       Text('导出位置自选（默认下载/Documents）；短日志可直接「复制」发我')
-        .fontSize(10)
+        .fontSize(Type.cap)
         .fontColor(AppTheme.textSecondary(this.isDark))
         .layoutWeight(1)
         .maxLines(2)
       Button('复制')
-        .fontSize(13)
+        .fontSize(Type.sub)
         .height(38)
         .backgroundColor(AppTheme.chipBg(this.isDark))
         .fontColor(AppTheme.textPrimary(this.isDark))
@@ -146,7 +147,7 @@ struct DebugLogPage {
           this.copyAll();
         })
       Button(this.exporting ? '导出中…' : '导出')
-        .fontSize(14)
+        .fontSize(Type.body)
         .height(38)
         .enabled(!this.exporting)
         .backgroundColor($r('app.color.brand_primary'))

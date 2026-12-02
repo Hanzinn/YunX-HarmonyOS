@@ -6,6 +6,7 @@
 import { router } from '@kit.ArkUI';
 import { bundleManager } from '@kit.AbilityKit';
 import { AppTheme } from '../common/SystemBar';
+import { Type, Weight } from '../common/Type';
 
 @Entry
 @Component
@@ -24,11 +25,11 @@ struct AboutPage {
               .height(64)
               .borderRadius(16)
             Text('云析 YunX · 鸿蒙版')
-              .fontSize(18)
+              .fontSize(Type.head)
               .fontWeight(FontWeight.Bold)
               .fontColor(AppTheme.textPrimary(this.isDark))
             Text(`${this.appVersion()} · 移植自 Android 版`)
-              .fontSize(12)
+              .fontSize(Type.sub)
               .fontColor(AppTheme.textSecondary(this.isDark))
           }
           .width('100%')
@@ -65,7 +66,7 @@ struct AboutPage {
       Row({ space: 8 }) {
         Button() {
           SymbolGlyph($r('sys.symbol.chevron_left'))
-            .fontSize(18)
+            .fontSize(Type.head)
             .fontColor([AppTheme.textPrimary(this.isDark)])
         }
         .width(32)
@@ -75,7 +76,7 @@ struct AboutPage {
           router.back();
         })
         Text('关于')
-          .fontSize(20)
+          .fontSize(Type.title)
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.textPrimary(this.isDark))
       }
@@ -90,11 +91,11 @@ struct AboutPage {
   infoRow(label: string, value: string) {
     Row({ space: 8 }) {
       Text(label)
-        .fontSize(13)
+        .fontSize(Type.sub)
         .fontColor(AppTheme.textSecondary(this.isDark))
         .width(70)
       Text(value)
-        .fontSize(13)
+        .fontSize(Type.sub)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .layoutWeight(1)
         .maxLines(2)

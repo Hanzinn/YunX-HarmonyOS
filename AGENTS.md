@@ -26,7 +26,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.21` / `versionCode 1000021` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.22` / `versionCode 1000022` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -224,6 +224,8 @@ curl.exe -sS --max-time 300 -X POST `
   传**回调**（`onClick` / `onTap` / `onToggle`）是安全的，只有「用它来生成子组件」不行。
 - 状态管理以现有代码为准：`@State / @Prop / @Link / @StorageLink`，可变业务数据放 `@Component` 的 `@State`，**不要用 `@Builder` 直接渲染会异步刷新的数据**（按值传参不刷新）。
 - 资源与常量：颜色/字符串优先走 `resources/base/element/*.json`；协议常量集中在各 `*ApiImpl.ets` 顶部常量类中。
+- **字号只用 `common/Type.ets` 的六级**：`Type.display(22)` 页面主标题 / `Type.title(20)` 二级页标题 / `Type.head(16)` 卡片主标题与平台名 / `Type.body(15)` 列表项主文字 / `Type.sub(13)` 次要信息 / `Type.cap(11)` 辅助标签。**禁止再写 `.fontSize(14)` 这类零散数字**（图标尺寸除外）。
+- **同一个组件只能挂一个 `bindSheet`**：多个弹窗要靠一个 `sheetBuilder()` 内部 `if/else` 分流，连续写两次 `bindSheet` 后者会覆盖前者。
 - 页面跳转、弹窗、Toast 统一走系统 `router` / `promptAction`，不自造全局单例 UI 控制器。
 - 注释与文档语言：**中文**；函数级注释说明「做什么 / 为什么这样对齐 Android 端」。
 
@@ -300,6 +302,7 @@ curl.exe -sS --max-time 300 -X POST `
 | v1.0.19 | 2026-12-02 | fix | 真机反馈九项：①暂停/继续改图标（pause/play，主色）；②状态提示从顶部移到**底部悬浮**（不遮挡内容、不推挤布局）；③解析按钮 `layoutWeight(1)` 拉长；④「xxx网盘·提取码」并入文件卡片头部（与路径同行）；⑤下载页顶栏去渐变、任务按 **进行中/已完成/失败** 三组分开；⑥我的页两个账号分组**默认折叠**（点标题展开）；⑦设置/关于/调试日志字号 14→15、图标 17→19、行高加大；⑧设置页合并「通用」到「下载」去掉重复分组；⑨底栏 92%→76%（只有 3 个 Tab） |
 | v1.0.20 | 2026-12-02 | fix | 四项反馈：①设置页**删除「视频平台」分组**（与「我的」页重复），只留 外观/下载/通用；②「我的」页网盘+视频**合并到同一张卡片**（中间分隔线，两组各自可折叠）；③首页状态提示**改用 toast**（`@Watch('onStatusChange')`），彻底移除悬浮条与 Stack 包裹；④文件卡片头部改为**网盘名称做主标题**（15px 粗体，比文件名大），分享标题+目录做副标题，不再挤「· 提取码」 |
 | v1.0.21 | 2026-12-02 | fix | **设置页内容重复两遍的根因**：`sectionContent(title, body)` 把「构建 UI 的闭包」传给 `@Builder`，ArkTS 不支持这种内容回调，多次调用共用同一闭包 → 每组都渲染全部行。改为 `appearanceSection()` / `downloadSection()` / `generalSection()` 三个独立 builder，内容各自内联；并写进 AGENTS.md §3.3 作为红线 |
+| v1.0.22 | 2026-12-02 | feat | ①解析结果改 **bindSheet 弹窗**（不再往页面插卡片），网盘名 16px 粗体与文件夹标题 13px 副标题**分两行**；关掉弹窗后页面留一行「查看」入口可重开；同一组件只挂一个 bindSheet，登录/文件弹窗靠 `sheetBuilder()` 内部分流。②「我的」页重做：**账号中心卡片**（标题 + 说明 + 右侧「管理」按钮 + 两条统计行带细进度条），点管理进新二级页 `pages/AccountsPage` 看完整列表。③新增 `common/Type.ets` **六级字号体系**（22/20/16/15/13/11），全 App 统一替换，消除 9~19 之间的零散字号 |
 
 ---
 

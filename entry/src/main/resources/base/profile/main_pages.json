@@ -3,6 +3,7 @@
     "pages/Index",
     "pages/DebugLogPage",
     "pages/SettingsPage",
-    "pages/AboutPage"
+    "pages/AboutPage",
+    "pages/AccountsPage"
   ]
 }

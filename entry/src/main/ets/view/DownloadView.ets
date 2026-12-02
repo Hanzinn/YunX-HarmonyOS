@@ -13,6 +13,7 @@ import { promptAction } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { DownloadEngine, DownloadTask, TaskStatus } from '../download/DownloadEngine';
 import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
+import { Type, Weight } from '../common/Type';
 
 /** 状态 → 图标 / 颜色 / 底色的统一映射，避免散落在各 Builder 里 */
 class TaskVisual {
@@ -126,7 +127,7 @@ export struct DownloadView {
   @Builder
   groupTitle(title: string) {
     Text(title)
-      .fontSize(11)
+      .fontSize(Type.cap)
       .fontWeight(FontWeight.Medium)
       .fontColor(AppTheme.textSecondary(this.isDark))
       .padding({ left: 4, top: 6, bottom: 2 })
@@ -139,11 +140,11 @@ export struct DownloadView {
       Row() {
         Column({ space: 2 }) {
           Text('下载')
-            .fontSize(22)
+            .fontSize(Type.display)
             .fontWeight(FontWeight.Bold)
             .fontColor(AppTheme.textPrimary(this.isDark))
           Text(`${this.tasks.length} 个任务`)
-            .fontSize(12)
+            .fontSize(Type.sub)
             .fontColor(AppTheme.textSecondary(this.isDark))
         }
         .alignItems(HorizontalAlign.Start)
@@ -151,7 +152,7 @@ export struct DownloadView {
 
         if (this.activeTasks().length > 0) {
           Button('全部暂停')
-            .fontSize(12)
+            .fontSize(Type.sub)
             .height(30)
             .padding({ left: 14, right: 14 })
             .backgroundColor(AppTheme.chipBg(this.isDark))
@@ -177,11 +178,11 @@ export struct DownloadView {
         .fontSize(44)
         .fontColor([$r('app.color.brand_primary')])
       Text('还没有下载任务')
-        .fontSize(15)
+        .fontSize(Type.body)
         .fontWeight(FontWeight.Medium)
         .fontColor(AppTheme.textPrimary(this.isDark))
       Text('去解析页粘贴分享链接，点「下载」直接开始')
-        .fontSize(12)
+        .fontSize(Type.sub)
         .fontColor(AppTheme.textSecondary(this.isDark))
         .textAlign(TextAlign.Center)
         .padding({ left: 32, right: 32 })
@@ -201,13 +202,13 @@ export struct DownloadView {
 
         Column({ space: 2 }) {
           Text(task.name)
-            .fontSize(14)
+            .fontSize(Type.body)
             .fontWeight(FontWeight.Medium)
             .fontColor(AppTheme.textPrimary(this.isDark))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(this.subtitle(task))
-            .fontSize(11)
+            .fontSize(Type.cap)
             .fontColor(task.status === TaskStatus.FAILED ? $r('app.color.danger') : AppTheme.textSecondary(this.isDark))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -216,7 +217,7 @@ export struct DownloadView {
         .layoutWeight(1)
 
         Text(task.sizeKnown() ? `${task.progress()}%` : '—')
-          .fontSize(16)
+          .fontSize(Type.head)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.visualOf(task).color)
       }
@@ -237,7 +238,7 @@ export struct DownloadView {
             .height(12)
             .color(this.visualOf(task).color)
           Text('大小未知 · 下载中')
-            .fontSize(11)
+            .fontSize(Type.cap)
             .fontColor(AppTheme.textSecondary(this.isDark))
         }
         .width('100%')
@@ -247,10 +248,10 @@ export struct DownloadView {
       Row({ space: 6 }) {
         if (task.status === TaskStatus.DOWNLOADING) {
           SymbolGlyph($r('sys.symbol.bolt_fill'))
-            .fontSize(12)
+            .fontSize(Type.sub)
             .fontColor([$r('app.color.brand_primary')])
           Text(DownloadEngine.formatSpeed(DownloadEngine.get().speedOf(task.id)))
-            .fontSize(11)
+            .fontSize(Type.cap)
             .fontColor($r('app.color.brand_primary_dark'))
             .layoutWeight(1)
         } else {
@@ -295,7 +296,7 @@ export struct DownloadView {
   statusBadge(task: DownloadTask) {
     Column() {
       SymbolGlyph(this.visualOf(task).icon)
-        .fontSize(15)
+        .fontSize(Type.body)
         .fontColor([this.visualOf(task).color])
     }
     .width(30)
@@ -311,7 +312,7 @@ export struct DownloadView {
     primary: boolean = false) {
     Column() {
       SymbolGlyph(icon)
-        .fontSize(14)
+        .fontSize(Type.body)
         .fontColor([
           primary ? $r('app.color.brand_primary') : (danger ? $r('app.color.danger') : AppTheme.textSecondary(this.isDark))
         ])

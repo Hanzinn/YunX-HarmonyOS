@@ -16,6 +16,7 @@
 import { promptAction, router } from '@kit.ArkUI';
 import { SettingsStore } from '../common/SettingsStore';
 import { AppTheme } from '../common/SystemBar';
+import { Type, Weight } from '../common/Type';
 
 @Entry
 @Component
@@ -64,7 +65,7 @@ struct SettingsPage {
       Row({ space: 8 }) {
         Button() {
           SymbolGlyph($r('sys.symbol.chevron_left'))
-            .fontSize(18)
+            .fontSize(Type.head)
             .fontColor([AppTheme.textPrimary(this.isDark)])
         }
         .width(32)
@@ -74,7 +75,7 @@ struct SettingsPage {
           router.back();
         })
         Text('设置')
-          .fontSize(20)
+          .fontSize(Type.title)
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.textPrimary(this.isDark))
       }
@@ -90,7 +91,7 @@ struct SettingsPage {
   @Builder
   appearanceSection() {
     Text('外观')
-      .fontSize(12)
+      .fontSize(Type.sub)
       .fontWeight(FontWeight.Medium)
       .fontColor(AppTheme.textSecondary(this.isDark))
       .width('100%')
@@ -98,12 +99,12 @@ struct SettingsPage {
 
     Row({ space: 8 }) {
       Text('主题')
-        .fontSize(15)
+        .fontSize(Type.body)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .layoutWeight(1)
       ForEach(['浅色', '深色', '跟随系统'], (mode: string) => {
         Text(mode)
-          .fontSize(12)
+          .fontSize(Type.sub)
           .padding({ left: 12, right: 12, top: 6, bottom: 6 })
           .backgroundColor(this.themeMode === mode ? $r('app.color.brand_primary') : AppTheme.chipBg(this.isDark))
           .fontColor(this.themeMode === mode ? Color.White : AppTheme.textPrimary(this.isDark))
@@ -125,7 +126,7 @@ struct SettingsPage {
   @Builder
   downloadSection() {
     Text('下载')
-      .fontSize(12)
+      .fontSize(Type.sub)
       .fontWeight(FontWeight.Medium)
       .fontColor(AppTheme.textSecondary(this.isDark))
       .width('100%')
@@ -136,11 +137,11 @@ struct SettingsPage {
       Column({ space: 4 }) {
         Row() {
           Text('并发分片数')
-            .fontSize(15)
+            .fontSize(Type.body)
             .fontColor(AppTheme.textPrimary(this.isDark))
             .layoutWeight(1)
           Text(`${this.concurrency}`)
-            .fontSize(15)
+            .fontSize(Type.body)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.brand_primary'))
         }
@@ -162,13 +163,13 @@ struct SettingsPage {
       // 分片大小
       Row({ space: 8 }) {
         Text('分片大小')
-          .fontSize(15)
+          .fontSize(Type.body)
           .fontColor(AppTheme.textPrimary(this.isDark))
           .layoutWeight(1)
         Row({ space: 6 }) {
           ForEach([1, 2, 4], (mb: number) => {
             Text(`${mb}MB`)
-              .fontSize(12)
+              .fontSize(Type.sub)
               .padding({ left: 12, right: 12, top: 6, bottom: 6 })
               .backgroundColor(this.chunkMb === mb ? $r('app.color.brand_primary') : AppTheme.chipBg(this.isDark))
               .fontColor(this.chunkMb === mb ? Color.White : AppTheme.textPrimary(this.isDark))
@@ -190,11 +191,11 @@ struct SettingsPage {
       // 保存目录
       Row({ space: 8 }) {
         Text('保存目录')
-          .fontSize(15)
+          .fontSize(Type.body)
           .fontColor(AppTheme.textPrimary(this.isDark))
           .layoutWeight(1)
         Text(this.shortDir())
-          .fontSize(11)
+          .fontSize(Type.cap)
           .fontColor(AppTheme.textSecondary(this.isDark))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -213,7 +214,7 @@ struct SettingsPage {
   @Builder
   generalSection() {
     Text('通用')
-      .fontSize(12)
+      .fontSize(Type.sub)
       .fontWeight(FontWeight.Medium)
       .fontColor(AppTheme.textSecondary(this.isDark))
       .width('100%')
@@ -222,10 +223,10 @@ struct SettingsPage {
     Row({ space: 8 }) {
       Column({ space: 2 }) {
         Text('剪贴板自动检测')
-          .fontSize(15)
+          .fontSize(Type.body)
           .fontColor(AppTheme.textPrimary(this.isDark))
         Text('复制分享链接后回到应用自动识别')
-          .fontSize(11)
+          .fontSize(Type.cap)
           .fontColor(AppTheme.textSecondary(this.isDark))
       }
       .alignItems(HorizontalAlign.Start)

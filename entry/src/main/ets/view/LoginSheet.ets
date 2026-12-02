@@ -19,6 +19,7 @@ import { promptAction } from '@kit.ArkUI';
 import { Log } from '../common/Log';
 import { LoginProfile, LoginProfiles } from '../common/LoginProfiles';
 import { AppTheme } from '../common/SystemBar';
+import { Type, Weight } from '../common/Type';
 import { platformDisplayName, SharePlatform } from '../model/Platform';
 import { PlatformRegistry } from '../platform/PlatformRegistry';
 
@@ -109,12 +110,12 @@ export struct LoginSheet {
     Column({ space: 6 }) {
       Row() {
         Text(`登录${platformDisplayName(this.platform)}`)
-          .fontSize(18)
+          .fontSize(Type.head)
           .fontWeight(FontWeight.Medium)
           .fontColor(AppTheme.textPrimary(this.isDark))
           .layoutWeight(1)
         Button('关闭')
-          .fontSize(14)
+          .fontSize(Type.body)
           .backgroundColor(Color.Transparent)
           .fontColor($r('app.color.brand_primary'))
           .onClick(() => {
@@ -125,7 +126,7 @@ export struct LoginSheet {
 
       if (this.profile.hint.length > 0) {
         Text(this.profile.hint)
-          .fontSize(11)
+          .fontSize(Type.cap)
           .fontColor(AppTheme.textSecondary(this.isDark))
           .width('100%')
       }
@@ -138,10 +139,10 @@ export struct LoginSheet {
   emptyNotice() {
     Column({ space: 10 }) {
       Text('该平台没有网页登录入口')
-        .fontSize(14)
+        .fontSize(Type.body)
         .fontColor(AppTheme.textPrimary(this.isDark))
       Text('请到设置页粘贴该平台的 access token / Cookie。')
-        .fontSize(12)
+        .fontSize(Type.sub)
         .fontColor(AppTheme.textSecondary(this.isDark))
     }
     .width('100%')
@@ -154,17 +155,17 @@ export struct LoginSheet {
     Column({ space: 8 }) {
       if (this.statusText.length > 0) {
         Text(this.statusText)
-          .fontSize(12)
+          .fontSize(Type.sub)
           .fontColor(this.statusIsError ? $r('app.color.danger') : $r('app.color.success'))
           .width('100%')
       }
       Row({ space: 10 }) {
         Text(this.captured ? '已拿到登录态，正在校验…' : '登录完成后点右侧按钮保存')
-          .fontSize(11)
+          .fontSize(Type.cap)
           .fontColor(AppTheme.textSecondary(this.isDark))
           .layoutWeight(1)
         Button(this.busy ? '读取中…' : '保存登录')
-          .fontSize(14)
+          .fontSize(Type.body)
           .height(38)
           .enabled(!this.busy)
           .backgroundColor($r('app.color.brand_primary'))

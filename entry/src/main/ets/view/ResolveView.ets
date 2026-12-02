@@ -9,6 +9,7 @@ import { promptAction } from '@kit.ArkUI';
 import { Log } from '../common/Log';
 import { SettingsStore } from '../common/SettingsStore';
 import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
+import { Type, Weight } from '../common/Type';
 import { DownloadEngine } from '../download/DownloadEngine';
 import { DownloadEntry, ShareDetail, ShareFile } from '../model/ShareModels';
 import { ParsedShare, platformDisplayName, platformLogo, SharePlatform } from '../model/Platform';
@@ -50,6 +51,8 @@ export struct ResolveView {
   @State loginPlatform: SharePlatform = SharePlatform.QUARK;
   @State needLogin: boolean = false;
   @State cardAppeared: boolean = false;
+  /** 解析结果弹窗开关 */
+  @State showFiles: boolean = false;
 
   aboutToAppear(): void {
     this.autoDetectClipboard();
@@ -64,8 +67,9 @@ export struct ResolveView {
       Scroll() {
         Column({ space: 12 }) {
           this.inputCard()
-          if (this.detail !== null && this.files.length > 0) {
-            this.fileListCard()
+          // 解析结果已拿到但弹窗被关掉时，留一个入口重新打开
+          if (this.detail !== null && this.files.length > 0 && !this.showFiles) {
+            this.reopenBanner()
           }
           if (this.video !== null) {
             this.videoCard()
@@ -81,11 +85,56 @@ export struct ResolveView {
     }
     .width('100%')
     .height('100%')
-    .bindSheet(this.showLogin, this.loginSheetBuilder(), {
+    // 一个组件只能挂一个 bindSheet，两种弹窗靠 sheetBuilder 内部分流
+    .bindSheet(this.showFiles || this.showLogin, this.sheetBuilder(), {
       height: SheetSize.LARGE,
       dragBar: true,
-      backgroundColor: AppTheme.cardBg(this.isDark)
+      backgroundColor: AppTheme.cardBg(this.isDark),
+      onDisappear: () => {
+        this.showFiles = false;
+        this.showLogin = false;
+      }
     })
+  }
+
+  @Builder
+  sheetBuilder() {
+    if (this.showLogin) {
+      this.loginSheetBuilder()
+    } else {
+      this.filesSheet()
+    }
+  }
+
+  /** 弹窗关闭后的重新入口（不占卡片，一行就够） */
+  @Builder
+  reopenBanner() {
+    Row({ space: 8 }) {
+      Image(platformLogo(this.parsed === null ? SharePlatform.QUARK : this.parsed.platform))
+        .width(20)
+        .height(20)
+        .borderRadius(5)
+      Text(`${this.platformTitle()} · ${this.files.length} 项`)
+        .fontSize(Type.sub)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .layoutWeight(1)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Button('查看')
+        .fontSize(Type.cap)
+        .height(28)
+        .padding({ left: 14, right: 14 })
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .fontColor($r('app.color.brand_primary'))
+        .borderRadius(14)
+        .onClick(() => {
+          this.showFiles = true;
+        })
+    }
+    .width('100%')
+    .padding({ left: 14, right: 10, top: 8, bottom: 8 })
+    .backgroundColor(AppTheme.cardBg(this.isDark))
+    .borderRadius(12)
   }
 
   /** 状态文案一变就弹 toast：进度提示不占布局，也不再遮挡内容 */
@@ -123,11 +172,11 @@ export struct ResolveView {
       Row({ space: 10 }) {
         Column({ space: 1 }) {
           Text('云析')
-            .fontSize(22)
+            .fontSize(Type.display)
             .fontWeight(FontWeight.Bold)
             .fontColor(AppTheme.textPrimary(this.isDark))
           Text('粘贴链接 · 高速下载')
-            .fontSize(11)
+            .fontSize(Type.cap)
             .fontColor(AppTheme.textSecondary(this.isDark))
         }
         .alignItems(HorizontalAlign.Start)
@@ -135,11 +184,11 @@ export struct ResolveView {
 
         Column({ space: 1 }) {
           Text(`${DownloadEngine.get().downloadedCount()}`)
-            .fontSize(16)
+            .fontSize(Type.head)
             .fontWeight(FontWeight.Bold)
             .fontColor(AppTheme.textPrimary(this.isDark))
           Text('已完成')
-            .fontSize(9)
+            .fontSize(Type.cap)
             .fontColor(AppTheme.textSecondary(this.isDark))
         }
         .alignItems(HorizontalAlign.End)
@@ -156,10 +205,10 @@ export struct ResolveView {
     Column({ space: 12 }) {
       Row({ space: 8 }) {
         SymbolGlyph($r('sys.symbol.link'))
-          .fontSize(16)
+          .fontSize(Type.head)
           .fontColor([$r('app.color.brand_primary')])
         Text('分享链接')
-          .fontSize(15)
+          .fontSize(Type.body)
           .fontWeight(FontWeight.Medium)
           .fontColor(AppTheme.textPrimary(this.isDark))
       }
@@ -169,7 +218,7 @@ export struct ResolveView {
         .height(100)
         .backgroundColor(AppTheme.chipBg(this.isDark))
         .borderRadius(12)
-        .fontSize(14)
+        .fontSize(Type.body)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .placeholderColor(AppTheme.textSecondary(this.isDark))
         .padding(12)
@@ -180,7 +229,7 @@ export struct ResolveView {
 
       Row({ space: 10 }) {
         Button('粘贴')
-          .fontSize(13)
+          .fontSize(Type.sub)
           .height(36)
           .backgroundColor(AppTheme.chipBg(this.isDark))
           .fontColor(AppTheme.textPrimary(this.isDark))
@@ -189,7 +238,7 @@ export struct ResolveView {
             this.pasteFromClipboard();
           })
         Button('清空')
-          .fontSize(13)
+          .fontSize(Type.sub)
           .height(36)
           .backgroundColor(AppTheme.chipBg(this.isDark))
           .fontColor(AppTheme.textSecondary(this.isDark))
@@ -198,7 +247,7 @@ export struct ResolveView {
             this.reset();
           })
         Button(this.busy ? '解析中…' : '解析')
-          .fontSize(14)
+          .fontSize(Type.body)
           .fontWeight(FontWeight.Medium)
           .height(40)
           .enabled(!this.busy && this.input.length > 0)
@@ -228,14 +277,14 @@ export struct ResolveView {
   loginBanner() {
     Row({ space: 10 }) {
       SymbolGlyph($r('sys.symbol.lock_fill'))
-        .fontSize(16)
+        .fontSize(Type.head)
         .fontColor([$r('app.color.warning')])
       Text('该平台需要登录后才能解析下载')
-        .fontSize(13)
+        .fontSize(Type.sub)
         .fontColor(AppTheme.loginBannerText(this.isDark))
         .layoutWeight(1)
       Button('去登录')
-        .fontSize(13)
+        .fontSize(Type.sub)
         .height(32)
         .backgroundColor('#D97706')
         .borderRadius(9)
@@ -259,7 +308,7 @@ export struct ResolveView {
           .color($r('app.color.brand_primary'))
       }
       Text(this.statusText)
-        .fontSize(13)
+        .fontSize(Type.sub)
         .fontColor(this.statusIsError ? $r('app.color.danger') : AppTheme.textSecondary(this.isDark))
         .layoutWeight(1)
         .maxLines(3)
@@ -270,129 +319,148 @@ export struct ResolveView {
     .borderRadius(10)
   }
 
+  /** 解析结果弹窗：网盘名与文件夹标题分两行，不再挤在一起 */
   @Builder
-  fileListCard() {
+  filesSheet() {
     Column({ space: 0 }) {
+      // 第一行：网盘名 + 关闭
       Row({ space: 10 }) {
         if (this.dirStack.length > 0) {
           Button() {
             SymbolGlyph($r('sys.symbol.chevron_left'))
-              .fontSize(14)
+              .fontSize(Type.head)
               .fontColor([AppTheme.textPrimary(this.isDark)])
           }
-          .width(28)
-          .height(28)
+          .width(30)
+          .height(30)
           .backgroundColor(AppTheme.chipBg(this.isDark))
-          .borderRadius(8)
+          .borderRadius(9)
           .onClick(() => {
             this.goBackDir();
           })
         }
         if (this.parsed !== null) {
           Image(platformLogo(this.parsed.platform))
-            .width(22)
-            .height(22)
+            .width(24)
+            .height(24)
             .borderRadius(6)
         }
-        // 平台名做主标题（字号大于文件名），路径做副标题
-        Column({ space: 2 }) {
-          Text(this.platformTitle())
-            .fontSize(15)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(AppTheme.textPrimary(this.isDark))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          if (this.pathLine().length > 0) {
-            Text(this.pathLine())
-              .fontSize(11)
-              .fontColor(AppTheme.textSecondary(this.isDark))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
+        Text(this.platformTitle())
+          .fontSize(Type.head)
+          .fontWeight(Weight.strong)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Button() {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(Type.body)
+            .fontColor([AppTheme.textSecondary(this.isDark)])
         }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
+        .width(30)
+        .height(30)
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .borderRadius(9)
+        .onClick(() => {
+          this.showFiles = false;
+        })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 14, bottom: 6 })
 
+      // 第二行：文件夹 / 分享标题（与网盘名分开，字号小一档）
+      Row({ space: 6 }) {
+        Text(this.pathLine())
+          .fontSize(Type.sub)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+          .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(`${this.files.length} 项`)
-          .fontSize(11)
+          .fontSize(Type.cap)
           .fontColor(AppTheme.textSecondary(this.isDark))
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 12, bottom: 10 })
+      .padding({ left: 16, right: 16, bottom: 12 })
 
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
 
-      ForEach(this.files, (item: ShareFile, index: number) => {
-        Column({ space: 0 }) {
-          Row({ space: 12 }) {
-            Column() {
-              if (item.isDir) {
-                SymbolGlyph($r('sys.symbol.folder_fill'))
-                  .fontSize(16)
-                  .fontColor([$r('app.color.brand_primary')])
-              } else {
-                SymbolGlyph(this.fileIcon(item.name))
-                  .fontSize(16)
-                  .fontColor([AppTheme.textSecondary(this.isDark)])
+      List({ space: 0 }) {
+        ForEach(this.files, (item: ShareFile, index: number) => {
+          ListItem() {
+            Column({ space: 0 }) {
+              Row({ space: 12 }) {
+                Column() {
+                  if (item.isDir) {
+                    SymbolGlyph($r('sys.symbol.folder_fill'))
+                      .fontSize(Type.head)
+                      .fontColor([$r('app.color.brand_primary')])
+                  } else {
+                    SymbolGlyph(this.fileIcon(item.name))
+                      .fontSize(Type.head)
+                      .fontColor([AppTheme.textSecondary(this.isDark)])
+                  }
+                }
+                .width(38)
+                .height(38)
+                .justifyContent(FlexAlign.Center)
+                .backgroundColor(AppTheme.chipBg(this.isDark))
+                .borderRadius(10)
+
+                Column({ space: 2 }) {
+                  Text(item.name)
+                    .fontSize(Type.body)
+                    .fontColor(AppTheme.textPrimary(this.isDark))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text(item.isDir ? '文件夹' : DownloadEngine.formatSize(item.size))
+                    .fontSize(Type.cap)
+                    .fontColor(AppTheme.textSecondary(this.isDark))
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                if (item.isDir) {
+                  Button('打开')
+                    .fontSize(Type.sub)
+                    .height(30)
+                    .padding({ left: 14, right: 14 })
+                    .backgroundColor(AppTheme.chipBg(this.isDark))
+                    .fontColor(AppTheme.textPrimary(this.isDark))
+                    .borderRadius(9)
+                    .onClick(() => {
+                      this.openDir(item);
+                    })
+                } else {
+                  Button('下载')
+                    .fontSize(Type.sub)
+                    .height(30)
+                    .padding({ left: 16, right: 16 })
+                    .backgroundColor($r('app.color.brand_primary'))
+                    .fontColor(Color.White)
+                    .borderRadius(9)
+                    .onClick(() => {
+                      this.downloadFile(item);
+                    })
+                }
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 11, bottom: 11 })
+
+              if (index < this.files.length - 1) {
+                Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 66 })
               }
             }
-            .width(36)
-            .height(36)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(AppTheme.chipBg(this.isDark))
-            .borderRadius(10)
-
-            Column({ space: 3 }) {
-              Text(item.name)
-                .fontSize(14)
-                .fontColor(AppTheme.textPrimary(this.isDark))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-              Text(item.isDir ? '文件夹' : DownloadEngine.formatSize(item.size))
-                .fontSize(11)
-                .fontColor(AppTheme.textSecondary(this.isDark))
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-
-            if (item.isDir) {
-              Button('打开')
-                .fontSize(12)
-                .height(28)
-                .padding({ left: 12, right: 12 })
-                .backgroundColor(AppTheme.chipBg(this.isDark))
-                .fontColor(AppTheme.textPrimary(this.isDark))
-                .borderRadius(8)
-                .onClick(() => {
-                  this.openDir(item);
-                })
-            } else {
-              Button('下载')
-                .fontSize(12)
-                .height(28)
-                .padding({ left: 14, right: 14 })
-                .backgroundColor($r('app.color.brand_primary'))
-                .fontColor(Color.White)
-                .borderRadius(8)
-                .onClick(() => {
-                  this.downloadFile(item);
-                })
-            }
+            .width('100%')
           }
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-
-          if (index < this.files.length - 1) {
-            Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 68 })
-          }
-        }
-        .width('100%')
-      }, (item: ShareFile) => item.fid)
+        }, (item: ShareFile) => `${item.fid}_${this.files.length}`)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
     }
     .width('100%')
-    .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(18)
-    .clip(true)
+    .height('100%')
   }
 
   private fileIcon(name: string): Resource {
@@ -436,13 +504,13 @@ export struct ResolveView {
         }
         Column({ space: 4 }) {
           Text(this.video === null ? '' : this.video.title)
-            .fontSize(14)
+            .fontSize(Type.body)
             .fontWeight(FontWeight.Medium)
             .fontColor(AppTheme.textPrimary(this.isDark))
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(this.video === null ? '' : this.video.author)
-            .fontSize(12)
+            .fontSize(Type.sub)
             .fontColor(AppTheme.textSecondary(this.isDark))
         }
         .alignItems(HorizontalAlign.Start)
@@ -456,13 +524,13 @@ export struct ResolveView {
         ForEach(this.video.medias, (media: VideoMedia, index: number) => {
           Row({ space: 10 }) {
             Text(media.kind === 'audio' ? '🎵' : '🎬')
-              .fontSize(16)
+              .fontSize(Type.head)
             Text(media.kind === 'audio' ? '音频轨' : '视频')
-              .fontSize(13)
+              .fontSize(Type.sub)
               .fontColor(AppTheme.textPrimary(this.isDark))
               .layoutWeight(1)
             Button('下载')
-              .fontSize(12)
+              .fontSize(Type.sub)
               .height(30)
               .backgroundColor($r('app.color.brand_primary'))
               .borderRadius(8)
@@ -476,13 +544,13 @@ export struct ResolveView {
         ForEach(this.video.images, (media: VideoMedia, index: number) => {
           Row({ space: 10 }) {
             Text('🖼')
-              .fontSize(16)
+              .fontSize(Type.head)
             Text(`图 ${index + 1}`)
-              .fontSize(13)
+              .fontSize(Type.sub)
               .fontColor(AppTheme.textPrimary(this.isDark))
               .layoutWeight(1)
             Button('下载')
-              .fontSize(12)
+              .fontSize(Type.sub)
               .height(30)
               .backgroundColor(AppTheme.chipBg(this.isDark))
               .fontColor(AppTheme.textPrimary(this.isDark))
@@ -505,7 +573,7 @@ export struct ResolveView {
   platformGrid() {
     Column({ space: 10 }) {
       Text('支持的平台')
-        .fontSize(12)
+        .fontSize(Type.sub)
         .fontWeight(FontWeight.Medium)
         .fontColor(AppTheme.textSecondary(this.isDark))
         .width('100%')
@@ -518,7 +586,7 @@ export struct ResolveView {
               .height(18)
               .borderRadius(5)
             Text(platformDisplayName(p))
-              .fontSize(12)
+              .fontSize(Type.sub)
               .fontColor(AppTheme.textPrimary(this.isDark))
           }
           .padding({ left: 10, right: 12, top: 7, bottom: 7 })
@@ -602,6 +670,7 @@ export struct ResolveView {
     this.statusText = '';
     this.statusIsError = false;
     this.needLogin = false;
+    this.showFiles = false;
   }
 
   private detect(text: string): void {
@@ -721,11 +790,14 @@ export struct ResolveView {
       const detail = await api.resolveShare(share.effectiveShareId(), share.pwd, cookie);
       this.detail = detail;
       this.files = detail.files;
+      this.dirStack = [];
       if (detail.files.length === 0) {
         this.statusText = '分享里没有文件';
         this.statusIsError = true;
       } else {
         this.statusText = '';
+        // 解析成功直接弹窗展示文件，不再往页面里插卡片
+        this.showFiles = true;
       }
       this.needLogin = false;
     } catch (e) {
