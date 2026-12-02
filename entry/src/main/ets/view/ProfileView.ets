@@ -83,18 +83,29 @@ export struct ProfileView {
     .width('100%')
   }
 
-  /** 账号中心：标题 + 管理按钮，下面是两条统计行 */
+  /** 账号中心：图标 + 标题 + 管理按钮，下面是紧凑的两条统计行 */
   @Builder
   accountCenterCard() {
     Column({ space: 0 }) {
-      // 第一层：标题 + 管理
-      Row({ space: 8 }) {
+      // 第一层：图标 + 标题 + 管理
+      Row({ space: 12 }) {
+        Column() {
+          SymbolGlyph($r('sys.symbol.person_fill'))
+            .fontSize(17)
+            .fontColor([$r('app.color.brand_primary')])
+        }
+        .width(34)
+        .height(34)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(AppTheme.brandTint(this.isDark))
+        .borderRadius(10)
+
         Column({ space: 2 }) {
           Text('账号中心')
             .fontSize(Type.head)
             .fontWeight(Weight.strong)
             .fontColor(AppTheme.textPrimary(this.isDark))
-          Text('登录后可直接解析对应平台的分享')
+          Text('登录后可解析对应平台及管理云盘')
             .fontSize(Type.cap)
             .fontColor(AppTheme.textSecondary(this.isDark))
         }
@@ -112,16 +123,16 @@ export struct ProfileView {
               .fontColor([$r('app.color.brand_primary')])
           }
         }
-        .height(30)
-        .padding({ left: 12, right: 10 })
+        .height(28)
+        .padding({ left: 11, right: 9 })
         .backgroundColor(AppTheme.brandTint(this.isDark))
-        .borderRadius(15)
+        .borderRadius(14)
         .onClick(() => {
           router.pushUrl({ url: 'pages/AccountsPage' });
         })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 16, bottom: 14 })
+      .padding({ left: 16, right: 16, top: 13, bottom: 11 })
 
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16, right: 16 })
 
@@ -141,17 +152,17 @@ export struct ProfileView {
     .clip(true)
   }
 
-  /** 统计行：名称 + 已登录/总数 + 细进度条 */
+  /** 统计行：紧凑字体 + 已登录/总数 + 细进度条 */
   @Builder
   statRow(label: string, done: number, total: number, unit: string) {
-    Row({ space: 12 }) {
+    Row({ space: 10 }) {
       Text(label)
-        .fontSize(Type.body)
+        .fontSize(Type.sub)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .layoutWeight(1)
 
       Text(`${done} / ${total} ${unit}`)
-        .fontSize(Type.sub)
+        .fontSize(Type.cap)
         .fontColor(done > 0 ? $r('app.color.success') : AppTheme.textSecondary(this.isDark))
 
       // 细进度条，直观看出登录了几个
@@ -167,11 +178,11 @@ export struct ProfileView {
           .backgroundColor($r('app.color.brand_primary'))
           .borderRadius(2)
       }
-      .width(48)
+      .width(44)
       .height(4)
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+    .padding({ left: 16, right: 16, top: 10, bottom: 10 })
   }
 
   /** 个人云盘 / 设置 / 调试日志 / 关于 */

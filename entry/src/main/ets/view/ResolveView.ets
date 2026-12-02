@@ -80,8 +80,8 @@ export struct ResolveView {
           if (this.needLogin) {
             this.loginBanner()
           }
-          // 解析结果已拿到但弹窗被关掉时，留一个入口重新打开
-          if (this.detail !== null && this.files.length > 0 && !this.showFiles) {
+          // 解析结果已拿到后固定显示查看入口（不随弹窗开关隐藏）
+          if (this.detail !== null && this.files.length > 0) {
             this.reopenBanner()
           }
           if (this.video !== null) {
@@ -100,7 +100,8 @@ export struct ResolveView {
     .height('100%')
     // 一个组件只能挂一个 bindSheet，弹窗靠 sheetBuilder 内部分流
     .bindSheet(this.showFiles || this.showLogin || this.showBookmarks || this.showDouyinWeb, this.sheetBuilder(), {
-      height: SheetSize.LARGE,
+      height: (this.showFiles || this.showBookmarks) ? SheetSize.MEDIUM : SheetSize.LARGE,
+      showClose: false,
       dragBar: true,
       backgroundColor: AppTheme.cardBg(this.isDark),
       onDisappear: () => {
@@ -108,6 +109,7 @@ export struct ResolveView {
         this.showLogin = false;
         this.showBookmarks = false;
         this.showDouyinWeb = false;
+        this.clearInputFocus();
       }
     })
   }
@@ -234,25 +236,9 @@ export struct ResolveView {
         .borderRadius(16)
         .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
         .onClick(() => {
+          this.clearInputFocus();
           this.bookmarks = BookmarkStore.get().list();
           this.showBookmarks = true;
-        })
-
-        Row({ space: 6 }) {
-          SymbolGlyph($r('sys.symbol.arrow_down_circle'))
-            .fontSize(15)
-            .fontColor([$r('app.color.brand_primary')])
-          Text(`${DownloadEngine.get().downloadedCount()} 已完成`)
-            .fontSize(Type.cap)
-            .fontWeight(Weight.medium)
-            .fontColor(AppTheme.textPrimary(this.isDark))
-        }
-        .padding({ left: 10, right: 12, top: 6, bottom: 6 })
-        .backgroundColor(AppTheme.cardBg(this.isDark))
-        .borderRadius(16)
-        .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
-        .onClick(() => {
-          AppStorage.setOrCreate('tabIndex', 1);
         })
       }
       .width('100%')
@@ -570,11 +556,11 @@ export struct ResolveView {
     .height('100%')
   }
 
-  /** 解析结果弹窗：网盘名与文件夹标题分两行，不再挤在一起 */
+  /** 解析结果弹窗：半屏，大号网盘标题 + 拉开间距的目录路径 + 紧凑文件列表 */
   @Builder
   filesSheet() {
     Column({ space: 0 }) {
-      // 第一行：网盘名 + 关闭
+      // 第一行：大图标 + 大字号网盘名 + 关闭
       Row({ space: 10 }) {
         if (this.dirStack.length > 0) {
           Button() {
@@ -592,12 +578,12 @@ export struct ResolveView {
         }
         if (this.parsed !== null) {
           Image(platformLogo(this.parsed.platform))
-            .width(24)
-            .height(24)
-            .borderRadius(6)
+            .width(28)
+            .height(28)
+            .borderRadius(7)
         }
         Text(this.platformTitle())
-          .fontSize(Type.head)
+          .fontSize(Type.title)
           .fontWeight(Weight.strong)
           .fontColor(AppTheme.textPrimary(this.isDark))
           .layoutWeight(1)
@@ -617,22 +603,23 @@ export struct ResolveView {
         })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 14, bottom: 6 })
+      .padding({ left: 16, right: 16, top: 16, bottom: 10 })
 
-      // 第二行：文件夹 / 分享标题（与网盘名分开，字号小一档）
+      // 第二行：文件夹名称与路径（与网盘名拉开间距，字号加大）
       Row({ space: 6 }) {
-        Text(this.pathLine())
-          .fontSize(Type.sub)
+        Text(this.pathLine().length > 0 ? this.pathLine() : '根目录')
+          .fontSize(Type.body)
+          .fontWeight(Weight.medium)
           .fontColor(AppTheme.textSecondary(this.isDark))
           .layoutWeight(1)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(`${this.files.length} 项`)
-          .fontSize(Type.cap)
+          .fontSize(Type.sub)
           .fontColor(AppTheme.textSecondary(this.isDark))
       }
       .width('100%')
-      .padding({ left: 16, right: 16, bottom: 12 })
+      .padding({ left: 16, right: 16, top: 2, bottom: 14 })
 
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
 
@@ -640,27 +627,27 @@ export struct ResolveView {
         ForEach(this.files, (item: ShareFile, index: number) => {
           ListItem() {
             Column({ space: 0 }) {
-              Row({ space: 12 }) {
+              Row({ space: 10 }) {
                 Column() {
                   if (item.isDir) {
                     SymbolGlyph($r('sys.symbol.folder_fill'))
-                      .fontSize(Type.head)
+                      .fontSize(Type.body)
                       .fontColor([$r('app.color.brand_primary')])
                   } else {
                     SymbolGlyph(this.fileIcon(item.name))
-                      .fontSize(Type.head)
+                      .fontSize(Type.body)
                       .fontColor([AppTheme.textSecondary(this.isDark)])
                   }
                 }
-                .width(38)
-                .height(38)
+                .width(32)
+                .height(32)
                 .justifyContent(FlexAlign.Center)
                 .backgroundColor(item.isDir ? AppTheme.brandTint(this.isDark) : AppTheme.chipBg(this.isDark))
-                .borderRadius(10)
+                .borderRadius(8)
 
                 Column({ space: 2 }) {
                   Text(item.name)
-                    .fontSize(Type.body)
+                    .fontSize(Type.sub)
                     .fontColor(AppTheme.textPrimary(this.isDark))
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -673,33 +660,33 @@ export struct ResolveView {
 
                 if (item.isDir) {
                   Button('打开')
-                    .fontSize(Type.sub)
-                    .height(30)
-                    .padding({ left: 14, right: 14 })
+                    .fontSize(Type.cap)
+                    .height(28)
+                    .padding({ left: 12, right: 12 })
                     .backgroundColor(AppTheme.chipBg(this.isDark))
                     .fontColor(AppTheme.textPrimary(this.isDark))
-                    .borderRadius(9)
+                    .borderRadius(8)
                     .onClick(() => {
                       this.openDir(item);
                     })
                 } else {
                   Button('下载')
-                    .fontSize(Type.sub)
-                    .height(30)
-                    .padding({ left: 16, right: 16 })
+                    .fontSize(Type.cap)
+                    .height(28)
+                    .padding({ left: 14, right: 14 })
                     .backgroundColor($r('app.color.brand_primary'))
                     .fontColor(Color.White)
-                    .borderRadius(9)
+                    .borderRadius(8)
                     .onClick(() => {
                       this.downloadFile(item);
                     })
                 }
               }
               .width('100%')
-              .padding({ left: 16, right: 16, top: 11, bottom: 11 })
+              .padding({ left: 16, right: 16, top: 9, bottom: 9 })
 
               if (index < this.files.length - 1) {
-                Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 66 })
+                Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 58 })
               }
             }
             .width('100%')
@@ -1028,10 +1015,20 @@ export struct ResolveView {
     }
   }
 
+  /** 清除输入框焦点，避免弹窗关闭后软键盘重新弹出 */
+  private clearInputFocus(): void {
+    try {
+      this.getUIContext().getFocusController().clearFocus();
+    } catch (e) {
+      // 忽略
+    }
+  }
+
   private async doParse(): Promise<void> {
     if (this.busy) {
       return;
     }
+    this.clearInputFocus();
     this.busy = true;
     this.statusText = '';
     this.statusIsError = false;

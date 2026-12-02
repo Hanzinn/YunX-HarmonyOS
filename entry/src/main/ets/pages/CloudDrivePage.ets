@@ -153,6 +153,7 @@ struct CloudDrivePage {
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .bindSheet(this.showLogin || this.showNewFolder || this.showRename, this.sheetBuilder(), {
       height: this.showLogin ? SheetSize.LARGE : SheetSize.MEDIUM,
+      showClose: false,
       dragBar: true,
       backgroundColor: AppTheme.cardBg(this.isDark),
       onDisappear: () => {

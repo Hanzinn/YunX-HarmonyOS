@@ -141,6 +141,7 @@ export struct DownloadView {
     .height('100%')
     .bindSheet(this.showPreview, this.previewSheet(), {
       height: SheetSize.LARGE,
+      showClose: false,
       dragBar: true,
       backgroundColor: AppTheme.cardBg(this.isDark),
       onDisappear: () => {

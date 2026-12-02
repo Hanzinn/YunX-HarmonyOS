@@ -48,6 +48,7 @@ struct AccountsPage {
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .bindSheet(this.showLogin || this.showVideoCookie, this.sheetBuilder(), {
       height: SheetSize.LARGE,
+      showClose: false,
       dragBar: true,
       backgroundColor: AppTheme.cardBg(this.isDark),
       onDisappear: () => {

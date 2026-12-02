@@ -25,6 +25,8 @@ export struct NavTabItem {
 
   @State private pressed: boolean = false;
   @State private bounceTrigger: number = 0;
+  @State private glowOpacity: number = 0;
+  @State private glowScale: number = 0.65;
 
   /** 只创建一次，避免每次重渲染生成新实例导致动效被重复触发 */
   private readonly bounceEffect: BounceSymbolEffect =
@@ -39,24 +41,32 @@ export struct NavTabItem {
     }
   }
 
+  private triggerGlow(): void {
+    this.glowScale = 0.65;
+    this.glowOpacity = 0.34;
+    animateTo({ duration: 360, curve: Curve.EaseOut }, () => {
+      this.glowScale = 1.25;
+      this.glowOpacity = 0;
+    });
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      // 选中态柔和胶囊底色
-      Row()
-        .width('84%')
-        .height(42)
-        .borderRadius(21)
-        .backgroundColor(this.selected ? AppTheme.brandTint(this.isDark) : Color.Transparent)
-        .opacity(this.selected ? 1 : 0)
-        .scale({ x: this.selected ? 1 : 0.85, y: this.selected ? 1 : 0.85 })
-        .animation({ curve: TAB_CURVE })
+      // 沉浸光感点击光晕（仅点击时扩散淡出，无常驻底框）
+      Circle()
+        .width(46)
+        .height(46)
+        .fill($r('app.color.brand_primary'))
+        .opacity(this.glowOpacity)
+        .scale({ x: this.glowScale, y: this.glowScale })
+        .hitTestBehavior(HitTestMode.None)
 
       Column({ space: 2 }) {
         SymbolGlyph(this.icon)
-          .fontSize(21)
+          .fontSize(22)
           .fontWeight(this.selected ? Weight.strong : Weight.medium)
           .fontColor(this.selected ? [$r('app.color.brand_primary')] : [AppTheme.textSecondary(this.isDark)])
-          .scale({ x: this.selected ? 1.06 : 1, y: this.selected ? 1.06 : 1 })
+          .scale({ x: this.selected ? 1.08 : 1, y: this.selected ? 1.08 : 1 })
           .animation({ curve: TAB_CURVE })
           .symbolEffect(this.bounceEffect, this.bounceTrigger)
         Text(this.title)
@@ -75,6 +85,7 @@ export struct NavTabItem {
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {
         this.pressed = true;
+        this.triggerGlow();
       } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
         this.pressed = false;
       }
