@@ -26,7 +26,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.12` / `versionCode 1000012` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.13` / `versionCode 1000013` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -278,6 +278,7 @@ curl.exe -sS --max-time 300 -X POST `
 | v1.0.10 | 2026-12-02 | feat | 用户确认浏览器打开的就是**同一条 dlink**，问题锁定 netstack：探测升级为「协议 × 头」二维（`h1-default` / `h2-default` / `h2-browser-ua` / `h2-browser-full` / `h1-browser-full` / `h2-no-cookie`），探测出的 `useHttp2` 持久化并按之发下载请求，日志行尾加 `proto=h1/h2` |
 | v1.0.11 | 2026-12-02 | fix | **0B 的最终答案：百度限速 ~82KB/s**（日志 `分片 2 HTTP 206 bytes=2097152 cost=25557ms`）。4 并发平分带宽 → 2MB 分片需 100s，必然撞 30s 读超时。改：默认并发 1、分片 2MB→1MB、读超时 30s→120s、单连接死线按大小估算（≥3min，上限 30min）、日志追加 `KB/s` |
 | v1.0.12 | 2026-12-02 | fix | 真机已能下载（首片 2MB 成功、80KB/s、暂停后断点保留 2MB），剩「掉线白等 25s」：偏好键 `chunk_size` → `chunk_size_v2`（默认 1MB，避开历史 2MB 值），`MAX_RETRY` 2→3 |
+| v1.0.13 | 2026-12-02 | fix | 夸克 761MB 下不了：`fetchChunk` 用「文件总大小 > 100MB 就流式」做分支，导致大文件全走本机不回包的 `requestInStream`。改为**先看 `rangeSupported`**：支持 Range 一律用缓冲式按分片取（与文件大小无关），只有「不支持 Range 且 > 100MB」才流式 |
 
 ---
 

@@ -705,10 +705,15 @@ export class DownloadEngine {
     }
   }
 
-  /** 取一个分片并写入文件：能整块取回就整块取回，超大文件才退化为流式写盘 */
+  /** 取一个分片并写入文件：能按 Range 分片就整块取回，只有「不支持 Range 且超大」才流式 */
   private async fetchChunk(task: DownloadTask, rt: RuntimeState, chunk: ChunkState,
     gen: number): Promise<void> {
-    if (task.totalSize > 0 && task.totalSize <= DownloadEngine.MAX_BUFFERED_BYTES) {
+    // 关键：分片大小只有几百 KB~几 MB，无论文件多大都用缓冲式（每片一次 request）。
+    // 之前用「文件总大小 > 100MB 就流式」做判断，导致 761MB 的夸克文件走了 requestInStream
+    // —— 那条路径在本机 netstack 上根本不回包（60s 超时），大文件全部下不了。
+    if (task.rangeSupported) {
+      await this.fetchChunkBuffered(task, rt, chunk, gen);
+    } else if (task.totalSize > 0 && task.totalSize <= DownloadEngine.MAX_BUFFERED_BYTES) {
       await this.fetchChunkBuffered(task, rt, chunk, gen);
     } else {
       await this.fetchChunkStreaming(task, rt, chunk, gen);
