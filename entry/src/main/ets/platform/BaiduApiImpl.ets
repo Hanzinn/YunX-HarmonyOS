@@ -988,8 +988,12 @@ export class BaiduApi implements NetdiskApi {
   private static normalizeDlink(dlink: string): string {
     const raw: string = dlink.trim();
     const lower: string = raw.toLowerCase();
-    if (lower.startsWith('https://') || lower.startsWith('http://')) {
+    if (lower.startsWith('https://')) {
       return raw;
+    }
+    // 百度 CDN（d.pcs.baidu.com 等）同时支持 https：升级到 https 可避免明文流量被系统拦截
+    if (lower.startsWith('http://')) {
+      return `https://${raw.substring('http://'.length)}`;
     }
     if (raw.startsWith('//')) {
       return `https:${raw}`;

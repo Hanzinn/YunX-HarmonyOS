@@ -343,7 +343,9 @@ export class DownloadEngine {
     }
     rt.requests = [];
     const task = this.find(id);
-    if (task !== null && (task.status === TaskStatus.DOWNLOADING || task.status === TaskStatus.QUEUED)) {
+    // 除了已完成的任务，任何状态（含 QUEUED / DOWNLOADING / 刚失败）都要能落到「已暂停」，
+    // 否则界面会停在「下载中」但实际没有任何在途请求，看起来就是「暂停按不动」。
+    if (task !== null && task.status !== TaskStatus.DONE) {
       task.status = TaskStatus.PAUSED;
       this.persist();
       this.touch();
@@ -524,11 +526,47 @@ export class DownloadEngine {
     }
   }
 
-  /** 取一个分片并写入文件 */
+  /** 取一个分片并写入文件：能按 Range 分片就整块取回，否则退化为流式单流写盘 */
   private async fetchChunk(task: DownloadTask, rt: RuntimeState, chunk: ChunkState): Promise<void> {
+    if (task.totalSize > 0 && task.rangeSupported) {
+      await this.fetchChunkBuffered(task, rt, chunk);
+    } else {
+      await this.fetchChunkStreaming(task, rt, chunk);
+    }
+  }
+
+  /** 复制一份任务请求头（不能直接改 task.headers：加上 Range 会污染其他分片） */
+  private static copyHeaders(task: DownloadTask): Record<string, string> {
+    const headers: Record<string, string> = {};
+    const keys = Object.keys(task.headers);
+    for (let i = 0; i < keys.length; i++) {
+      headers[keys[i]] = task.headers[keys[i]];
+    }
+    return headers;
+  }
+
+  /** 节流落盘 + 刷新界面（下载中的高频回调只走这里） */
+  private persistThrottled(rt: RuntimeState): void {
+    const now = Date.now();
+    if (now - rt.lastPersist <= FLUSH_INTERVAL_MS) {
+      return;
+    }
+    rt.lastPersist = now;
+    this.persist();
+    this.touch();
+  }
+
+  /**
+   * 大小已知：按 Range 一次拉一个分片，用 request() 取回整块 Buffer 再落盘。
+   *
+   * 为什么不用 requestInStream：真机上 requestInStream 配 ARRAY_BUFFER 时
+   * dataReceive 可能一个回调都不触发（界面 0B、请求也不返回、pause 也感觉不到），
+   * 而 request() 能拿到明确的 responseCode 和完整 body。2MB 分片的峰值内存
+   * 只有「并发数 × 2MB」，对手机完全可接受。
+   */
+  private async fetchChunkBuffered(task: DownloadTask, rt: RuntimeState, chunk: ChunkState): Promise<void> {
     let attempt = 0;
     while (attempt <= MAX_RETRY && !rt.aborted) {
-      let file: fs.File | null = null;
       let request: http.HttpRequest | null = null;
       try {
         const from = chunk.start + chunk.done;
@@ -536,14 +574,91 @@ export class DownloadEngine {
         if (from > to) {
           return;
         }
-        const headers: Record<string, string> = {};
-        const keys = Object.keys(task.headers);
-        for (let i = 0; i < keys.length; i++) {
-          headers[keys[i]] = task.headers[keys[i]];
-        }
+        const headers: Record<string, string> = DownloadEngine.copyHeaders(task);
         if (task.rangeSupported) {
           headers['Range'] = `bytes=${from}-${to}`;
         }
+        request = http.createHttp();
+        rt.requests.push(request);
+        const res = await request.request(task.url, {
+          method: http.RequestMethod.GET,
+          header: headers,
+          connectTimeout: 20000,
+          readTimeout: 60000,
+          usingCache: false,
+          expectDataType: http.HttpDataType.ARRAY_BUFFER
+        });
+        if (rt.aborted) {
+          return;
+        }
+        const code = res.responseCode as number;
+        if (task.rangeSupported && code === 200 && from > 0) {
+          throw new Error(`${RANGE_UNSUPPORTED}服务器返回整包内容（HTTP 200）`);
+        }
+        if (code !== 200 && code !== 206) {
+          throw new Error(`分片请求失败：HTTP ${code}`);
+        }
+        const body = res.result as ArrayBuffer;
+        const got = body === undefined || body === null ? 0 : body.byteLength;
+        if (got <= 0) {
+          throw new Error(`响应为空（HTTP ${code}）`);
+        }
+        const file = fs.openSync(task.savePath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
+        try {
+          fs.writeSync(file.fd, body, { offset: from, length: got });
+        } finally {
+          fs.closeSync(file);
+        }
+        // 服务端偶尔少给几个字节（CDN 截断），按实际写入量记；不足时下一轮继续补齐
+        chunk.done = Math.min(chunk.length(), chunk.done + got);
+        task.recalc();
+        this.persistThrottled(rt);
+        this.updateSpeed(task, rt);
+        return;
+      } catch (e) {
+        const err = e as Error;
+        if (rt.aborted) {
+          return;
+        }
+        if (err.message.indexOf(RANGE_UNSUPPORTED) === 0) {
+          // 交给 start() 统一回退单流，不在这里重试
+          throw new Error(err.message);
+        }
+        attempt++;
+        Log.warn(`分片 ${chunk.index} 第 ${attempt} 次失败：${err.message}`);
+        if (attempt > MAX_RETRY) {
+          task.error = err.message;
+          throw new Error(err.message);
+        }
+        await DownloadEngine.sleep(500 * attempt);
+      } finally {
+        if (request !== null) {
+          try {
+            request.destroy();
+          } catch (e) {
+            // 已销毁
+          }
+          const at = rt.requests.indexOf(request);
+          if (at >= 0) {
+            rt.requests.splice(at, 1);
+          }
+        }
+      }
+    }
+  }
+
+  /** 大小未知：只能边收边写（无法预估分片边界），进度按已写入字节算 */
+  private async fetchChunkStreaming(task: DownloadTask, rt: RuntimeState, chunk: ChunkState): Promise<void> {
+    let attempt = 0;
+    while (attempt <= MAX_RETRY && !rt.aborted) {
+      let file: fs.File | null = null;
+      let request: http.HttpRequest | null = null;
+      try {
+        const from = chunk.start + chunk.done;
+        if (from > chunk.end) {
+          return;
+        }
+        const headers: Record<string, string> = DownloadEngine.copyHeaders(task);
         request = http.createHttp();
         rt.requests.push(request);
         let position = from;
@@ -559,17 +674,10 @@ export class DownloadEngine {
             }
             fs.writeSync(file.fd, data, { offset: position, length: data.byteLength });
             position += data.byteLength;
-            const written = position - chunk.start;
-            // 大小未知时不能夹到 chunk.length()（那是 1），否则界面永远显示 0% / 0B
-            chunk.done = task.totalSize > 0 ? Math.min(chunk.length(), written) : written;
+            chunk.done = position - chunk.start;
             task.recalc();
-            const now = Date.now();
-            if (now - rt.lastPersist > FLUSH_INTERVAL_MS) {
-              rt.lastPersist = now;
-              this.persist();
-              this.updateSpeed(task, rt);
-              this.touch();
-            }
+            this.persistThrottled(rt);
+            this.updateSpeed(task, rt);
           } catch (e) {
             const err = e as Error;
             writeError = `写盘失败：${err.message}`;
@@ -581,35 +689,23 @@ export class DownloadEngine {
           header: headers,
           connectTimeout: 20000,
           readTimeout: 60000,
-          usingCache: false,
-          expectDataType: http.HttpDataType.ARRAY_BUFFER
+          usingCache: false
         });
 
         if (writeError.length > 0) {
           throw new Error(writeError);
         }
-        if (task.rangeSupported && code === 200 && from > 0) {
-          throw new Error(`${RANGE_UNSUPPORTED}服务器返回整包内容（HTTP 200）`);
-        }
-        if (task.rangeSupported && code !== 206 && code !== 200) {
-          throw new Error(`分片请求失败：HTTP ${code}`);
-        }
-        if (!task.rangeSupported && code !== 200 && code !== 206) {
+        if (code !== 200 && code !== 206) {
           throw new Error(`下载请求失败：HTTP ${code}`);
         }
-        if (task.totalSize > 0) {
-          chunk.done = chunk.length();
-        }
-        task.recalc();
         return;
       } catch (e) {
         const err = e as Error;
-        if (err.message.indexOf(RANGE_UNSUPPORTED) === 0) {
-          // 交给 start() 统一回退，不在这里重试
-          throw new Error(err.message);
+        if (rt.aborted) {
+          return;
         }
         attempt++;
-        Log.warn(`分片 ${chunk.index} 第 ${attempt} 次失败：${err.message}`);
+        Log.warn(`流式下载第 ${attempt} 次失败：${err.message}`);
         if (attempt > MAX_RETRY) {
           task.error = err.message;
           throw new Error(err.message);
@@ -634,7 +730,8 @@ export class DownloadEngine {
           } catch (e) {
             // 忽略关闭失败
           }
-        }      }
+        }
+      }
     }
   }
 
