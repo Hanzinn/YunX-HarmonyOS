@@ -605,7 +605,10 @@ export class DownloadEngine {
         }
         const file = fs.openSync(task.savePath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
         try {
-          fs.writeSync(file.fd, body, { offset: from, length: got });
+          // writeSync 的 offset 是「文件指针 + offset」而不是绝对偏移，跨次写入会错位；
+          // 统一先 lseek 到绝对位置再顺序写，语义无歧义。
+          fs.lseek(file.fd, from);
+          fs.writeSync(file.fd, body, { length: got });
         } finally {
           fs.closeSync(file);
         }
@@ -672,7 +675,8 @@ export class DownloadEngine {
             if (file === null) {
               file = fs.openSync(task.savePath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
             }
-            fs.writeSync(file.fd, data, { offset: position, length: data.byteLength });
+            fs.lseek(file.fd, position);
+            fs.writeSync(file.fd, data, { length: data.byteLength });
             position += data.byteLength;
             chunk.done = position - chunk.start;
             task.recalc();
