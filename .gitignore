@@ -11,5 +11,11 @@
 **/.test
 /.appanalyzer
 **/oh_modules
-*.hap
+
+# 打包格式：仅忽略中间格式，release/ 下的 .hap 安装包需要入库（见 AGENTS.md §2.3）
+*.har
+*.hsp
 *.app
+*.rar
+*.zip
+*.7z

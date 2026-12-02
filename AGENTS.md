@@ -1,0 +1,286 @@
+# 云析 YunX 鸿蒙版 · 开发与发布规范 (AGENTS.md)
+
+> **文档定位**：本仓库是 [CYQawa/YunX](https://github.com/CYQawa/YunX)（Android / Kotlin / Jetpack Compose）到 HarmonyOS 的移植工程。
+> 本文档是本项目的**唯一协作基准**：任何 AI 智能体（DeepSeek Harness / Codex / Claude Code / Cursor / Copilot 等）或人类协作者，在动手改代码、构建、提交、发布之前**必须先完整读完本文档**。
+> **同步要求**：每次功能改动、问题修复、版本发布后，**必须**更新本文档末尾的「变更日志」，并按 §2 完成「提交 + 推送 + 发布 Release」三件套。只改本地不推送视为未完成。
+
+---
+
+## 目录
+
+1. [冻结事实清单](#0-冻结事实清单)
+2. [构建与产物](#1-构建与产物)
+3. [GitHub 同步与 Releases（每次改动必做）](#2-github-同步与-releases每次改动必做)
+4. [代码结构与约定](#3-代码结构与约定)
+5. [移植边界与已知缺口](#4-移植边界与已知缺口)
+6. [协作红线](#5-协作红线)
+7. [变更日志](#6-变更日志)
+
+---
+
+## 0. 冻结事实清单
+
+> 以下为工程硬约束，**未经用户明确同意严禁修改**（改包名会导致已安装用户无法覆盖升级；改 SDK 版本会导致编译或装机失败）。
+
+| 项目 | 锁定值 | 位置 |
+| :--- | :--- | :--- |
+| 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
+| 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
+| 版本号 | `versionName 1.0.0` / `versionCode 1000000` | `AppScope/app.json5` |
+| 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
+| targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
+| compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
+| runtimeOS | `HarmonyOS` | `build-profile.json5` |
+| 主分支 | `master` | 远程 `origin` |
+| 许可证 | AGPL-3.0（与上游一致，**不得更换**） | `LICENSE` |
+| 上游项目 | `CYQawa/YunX` | README |
+
+- **禁止变更包名**；如需实验性修改，必须另建分支并在 README 中注明。
+- **禁止删除 `LICENSE` 或改写版权头**：每个 `.ets` 文件头部的 `Copyright (C) 2026 CYQawa (AGPL-3.0)` 注释为上游许可要求，新增文件沿用同一格式。
+
+---
+
+## 1. 构建与产物
+
+### 1.1 工具链
+
+```bat
+:: 工程根目录执行
+build.bat assembleHap   :: 编译 HAP
+build.bat clean         :: 清理构建缓存
+```
+
+`build.bat` 内部绑定本机工具链（不要写死到其它路径）：
+
+```bat
+set "DEVECO=D:\Program Files\Huawei\DevEco Studio"
+set "JAVA_HOME=%DEVECO%\jbr"
+set "DEVECO_SDK_HOME=%DEVECO%\sdk"
+node "%DEVECO%\tools\hvigor\bin\hvigorw.js" assembleHap --no-daemon
+```
+
+也可用 DevEco Studio 直接 `File > Open` 本目录构建。
+
+### 1.2 产物路径
+
+| 产物 | 路径 |
+| :--- | :--- |
+| 未签名 HAP | `entry/build/default/outputs/default/entry-default-unsigned.hap` |
+| 签名 HAP（配置签名后） | `entry/build/default/outputs/default/entry-default-signed.hap` |
+
+### 1.3 硬性规则
+
+- **严禁把 HAP 复制到桌面 / 下载目录 / 仓库外任何位置**（沿用用户既有规定）。需要安装包时统一从 `entry/build/.../outputs/` 或 `release/` 取。
+- 当前 `build-profile.json5` 的 `signingConfigs` 为空 → 产出为 **unsigned HAP**，可以直接下载但不能直接装真机。
+- 需要可安装包时，在 DevEco 中 `Project Structure > Signing Configs > Automatically generate signature` 生成调试签名，或导入 AGC 发布证书（`.p12` + `.p7b` + `.cer`，profile 的 `bundle-name` 必须为 `com.yunx.app`），签名配置写回 `build-profile.json5` 后重新 `build.bat assembleHap`。
+- `**/build` 已被 `.gitignore` 忽略，**构建中间物绝不入库**；只有 `release/` 下的安装包入库（见 §2.3）。
+
+---
+
+## 2. GitHub 同步与 Releases（每次改动必做）
+
+### 2.1 远程与提交
+
+- **远程仓库**：`https://github.com/Hanzinn/YunX-HarmonyOS.git`
+- **主分支**：`master`
+
+每完成一次改动（哪怕是文档、注释、`.gitignore`）：
+
+```bash
+git add .
+git commit -m "feat(scope): 中文改动描述与影响范围 (vX.Y.Z)"
+git push origin master
+```
+
+提交信息风格（与本账号其它车机项目保持一致）：
+
+| 前缀 | 用途 |
+| :--- | :--- |
+| `feat(scope):` | 新功能 / 新平台接入 |
+| `fix(scope):` | 缺陷修复 |
+| `docs:` | 文档、注释 |
+| `refactor(scope):` | 结构调整、无行为变化 |
+| `release:` | 版本号提升与发版提交 |
+
+`scope` 取值示例：`platform` / `video` / `download` / `ui` / `net` / `settings` / `docs` / `release`。
+
+### 2.2 版本号与 tag
+
+发版时三处必须同步，缺一视为发版失败：
+
+1. `AppScope/app.json5`：`versionName`（展示版本，如 `1.0.1`）与 `versionCode`（整数，**只增不减**，规则 `major*1000000 + minor*1000 + patch`）；
+2. `oh-package.json5`：`version`；
+3. Git tag：`v<versionName>`（如 `v1.0.1`），与 Release 标题一致。
+
+### 2.3 安装包入库
+
+构建完成后，把本次安装包复制到 `release/` 并按版本命名，随代码一起提交：
+
+```
+release/YunX-HarmonyOS-v1.0.0-unsigned.hap
+release/YunX-HarmonyOS-v1.0.0-signed.hap   （有签名时）
+```
+
+规则：
+
+- **只保留最近的两个版本**，更早的从 `release/` 删除（历史包在 GitHub Releases 里仍可下载，仓库不留垃圾）。
+- 文件名必须带版本号与签名状态；不要用 `entry-default-unsigned.hap` 这类无版本名提交。
+- 校验信息（SHA-256、字节数）写进该次 Release 说明，便于用户核对。
+
+### 2.4 发布 GitHub Release
+
+每个版本都要建 Release（tag + 附件 HAP），让用户不克隆仓库也能直接下载安装包。
+
+本机可用凭据（Git Credential Manager 已保存），发布脚本从凭据管理器取 token，**任何情况下不得把 token 写入仓库、日志或提交信息**：
+
+```powershell
+# 1) 取 token（Git Credential Manager）
+$env:GIT_TERMINAL_PROMPT = '0'
+$cred = "protocol=https`nhost=github.com`n`n" | git credential fill
+$token = ($cred | Where-Object { $_ -like 'password=*' }) -replace '^password=', ''
+
+$owner = 'Hanzinn'; $repo = 'YunX-HarmonyOS'; $tag = 'v1.0.0'
+$headers = @{ Authorization = "Bearer $token"; 'User-Agent' = 'yunx-release'; Accept = 'application/vnd.github+json' }
+
+# 2) 建 Release（已存在则先删/改，避免重复）
+$body = @{ tag_name = $tag; name = "云析 HarmonyOS $tag"; target_commitish = 'master';
+           body = "<发版说明>"; draft = $false; prerelease = $false } | ConvertTo-Json
+$release = Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$owner/$repo/releases" `
+  -Headers $headers -ContentType 'application/json' -Body $body
+
+# 3) 上传附件（PowerShell 5.1 无 -Form，必须用 HttpClient 手工 multipart）
+Add-Type -AssemblyName System.Net.Http
+$client = New-Object System.Net.Http.HttpClient
+$client.DefaultRequestHeaders.Add('Authorization', "Bearer $token")
+$client.DefaultRequestHeaders.Add('User-Agent', 'yunx-release')
+$file = (Resolve-Path 'release/YunX-HarmonyOS-v1.0.0-unsigned.hap').Path
+$content = New-Object System.Net.Http.MultipartFormDataContent
+$stream = [System.IO.File]::OpenRead($file)
+$content.Add((New-Object System.Net.Http.StreamContent($stream)), 'file', (Split-Path $file -Leaf))
+$resp = $client.PostAsync("https://uploads.github.com/repos/$owner/$repo/releases/$($release.id)/assets?name=$(Split-Path $file -Leaf)", $content).Result
+$stream.Dispose()
+"asset upload: $($resp.StatusCode)"
+```
+
+发布要点：
+
+- `api.github.com` 匿名请求会被限流（返回 403），**必须带 token**；
+- 附件地址走 `uploads.github.com`，方法为 `POST`，同名附件会冲突，重传前先删除旧 asset；
+- Release 说明模板：版本亮点 → 产物清单（文件名 + SHA-256 + 大小）→ 安装说明（签名状态）→ 已知问题。
+
+### 2.5 发版检查清单
+
+- [ ] `build.bat assembleHap` 编译通过（无新增 ArkTS 报错）
+- [ ] 版本号三处已同步（`app.json5` / `oh-package.json5` / tag）
+- [ ] `release/` 已放入本次 HAP，旧版本已清理
+- [ ] `AGENTS.md` 变更日志已追加本次条目
+- [ ] `git push origin master` 成功
+- [ ] GitHub Release 已建，HAP 已作为 asset 上传，SHA-256 已写入说明
+- [ ] 仓库页面可正常看到源码与 `release/` 目录
+
+---
+
+## 3. 代码结构与约定
+
+### 3.1 目录职责
+
+| 路径 | 职责 | 禁止事项 |
+| :--- | :--- | :--- |
+| `entryability/EntryAbility.ets` | UIAbility 入口、窗口与日志初始化 | 不写业务逻辑 |
+| `common/` | 日志 `Log.ets`、设置与 Cookie 存储 `SettingsStore.ets`、系统栏 | 不放平台协议 |
+| `model/` | `SharePlatform` / `ShareFile` / `ShareDetail` / `DownloadEntry` 等纯数据模型 | 不 import UI |
+| `network/` | `HttpClient.ets`（统一 UA / Referer / Cookie 注入点）、`ShareLinkParser.ets` | 平台实现不得直接调 `@ohos.net.http` |
+| `download/` | `DownloadEngine.ets`：Range 分片并发、断点续传、任务持久化 | 不依赖具体平台 |
+| `platform/` | 一个网盘一个 `*ApiImpl.ets`，实现 `NetdiskApi` 契约；`PlatformRegistry` 负责分发 | UI 不得直接 import 具体实现类 |
+| `platform/video/` | 一个视频站一个 `*Parser.ets`，实现 `VideoParser`；`VideoRegistry` 分发 | 同上 |
+| `view/` | 解析 / 下载 / 设置 / 登录四个视图 | 不放网络协议细节 |
+| `pages/Index.ets` | Tabs 主框架 | 只做装配 |
+
+### 3.2 接入新平台的步骤
+
+网盘：
+
+1. 新建 `platform/XxxApiImpl.ets`，实现 `NetdiskApi` 的 `platform / loginUrl / cookieDomain / checkLogin / resolveShare / listDir / getDownloadUrl`；
+2. 在 `PlatformRegistry.apiFor` 与 `allPlatforms` 登记；
+3. 在 `model/Platform.ets` 补枚举值与展示名/图标映射；
+4. 放 `resources/base/media/logo_xxx.png`，并在 `main_pages`/视图中引用；
+5. 在 `docs/移植说明.md` 的平台状态表补一行，写清「实现了什么 / 省略了什么 / 已知限制」。
+
+视频站：新建 `platform/video/XxxParser.ets` 实现 `VideoParser`，注册到 `VideoRegistry`，其余同上。
+
+### 3.3 ArkTS / ArkUI 约定
+
+- 使用 **ArkTS 静态类型**：不用 `any`/`unknown`，JSON 响应一律定义 `interface` 后用 `JSON.parse(x) as SomeResp`，字段按需设 `?` 可选。
+- 状态管理以现有代码为准：`@State / @Prop / @Link / @StorageLink`，可变业务数据放 `@Component` 的 `@State`，**不要用 `@Builder` 直接渲染会异步刷新的数据**（按值传参不刷新）。
+- 资源与常量：颜色/字符串优先走 `resources/base/element/*.json`；协议常量集中在各 `*ApiImpl.ets` 顶部常量类中。
+- 页面跳转、弹窗、Toast 统一走系统 `router` / `promptAction`，不自造全局单例 UI 控制器。
+- 注释与文档语言：**中文**；函数级注释说明「做什么 / 为什么这样对齐 Android 端」。
+
+### 3.4 日志、安全与隐私
+
+- 统一用 `Log.ets`（`Log.info/warn/error/err`），**禁止 `console.log`**；
+- 打印 Cookie / token / 直链签名参数前必须脱敏（只保留前 4~6 位 + 长度）；
+- 用户 Cookie、账号、下载任务只落应用私有沙箱（`SettingsStore`），**严禁硬编码任何账号凭据、Cookie、token 或签名密钥**；
+- 提交前自查：`git diff` 里不得出现真实 Cookie / `__puus` / `BDUSS` / `authorToken` 等敏感串。
+
+---
+
+## 4. 移植边界与已知缺口
+
+完整逐项说明见 [`docs/移植说明.md`](docs/移植说明.md)，以下是发版说明与排查时必须知道的关键结论。
+
+### 4.1 未移植（上游有、本工程无）
+
+- **BT / 磁力链**：gopeed 内核为 Android JNI，鸿蒙无对应原生内核；
+- **后台连续下载 + 前台通知**：仅预留 `KEEP_BACKGROUND_RUNNING` 权限，下载目前在前台运行；
+- **各平台账号密码/短信登录、上传、转存后的目录管理、配额查询**：多数平台只实现了「匿名解析 + 取直链」；
+- **HLS（m3u8）下载**：`DownloadEngine` 只做 Range 分片，不解析 m3u8。
+
+### 4.2 待真机验证
+
+- 全部 UI 交互（内嵌登录、Cookie 抓取、下载进度、断点续传）**尚未在真机跑通**，仅有编译与静态审查；
+- 抖音解析缺 `a_bogus` 签名、小红书缺 `x-s`；B 站 DASH 未做音视频合轨。
+
+### 4.3 平台差异陷阱（改代码前必读）
+
+- **`pwdId` 是不透明串**：123 / 蓝奏 / 迅雷 / 115 / 光鸭把「提取码 / 分享者 UID / 分享链接」编码进 `pwdId`（形如 `a|b`）。UI 只能原样透传，**不得解析或重组**。
+- **夸克 / UC 的 `fids_token` 存在类静态缓存**里（`shareId|fid`），必须先调过 `resolveShare` / `listDir` 才能取链。
+- **HTTP 层没有拦截器**：UA / Referer / Cookie / 平台签名头必须在每个平台实现里显式写入，改 `HttpClient` 默认头会影响所有平台。
+
+---
+
+## 5. 协作红线
+
+1. **先读代码再动手**：不得凭外部 AI 推论或旧记忆直接改协议实现；改动前先核对 `docs/移植说明.md` 与对应 `*ApiImpl.ets` 中的注释证据。
+2. **不得盲从**：任何「应该这样改」的建议都要能落到代码/抓包/文档证据上，无证据先加探测日志而不是改主流程。
+3. **不得擅自改包名、改许可证、删上游版权头**。
+4. **不得提交构建中间物**（`**/build`、`oh_modules`、`.hvigor`、`local.properties`）。
+5. **不得提交任何真实凭据**（Cookie / token / 私钥 / 证书密码）。
+6. **必须发版**：每次改动都要 push，并在版本变化时建 Release + 上传 HAP（§2.5 清单逐条过）。
+7. **改动必须留痕**：`AGENTS.md` 变更日志 + `docs/移植说明.md` 状态表同步更新。
+
+---
+
+## 6. 变更日志
+
+| 版本 | 日期 | 类型 | 变更内容 |
+| :--- | :--- | :--- | :--- |
+| v1.0.0 | 2026-12-02 | release | 首版移植上传：10 个网盘（夸克 / UC / 123 / 百度 / 迅雷 / 115 / 139 / 光鸭 / 蓝奏 / 蓝奏优享）+ 7 个视频平台（抖音 / B 站 / 小红书 / 快手 / AcFun / 微博 / Pixiv）分享链接解析，Range 分片并发下载引擎；建立本协作规范与 Releases 发版流程 |
+
+---
+
+## 附：常用命令速查
+
+```bash
+# 构建
+build.bat assembleHap
+
+# 提交
+git add . && git commit -m "fix(net): 修正 xxx" && git push origin master
+
+# 打 tag 并推送（建 Release 的前置）
+git tag v1.0.1 && git push origin v1.0.1
+
+# 取 GitHub token（仅用于本地发版，禁止外泄）
+"protocol=https`nhost=github.com`n`n" | git credential fill
+```
