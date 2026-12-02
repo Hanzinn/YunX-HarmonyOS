@@ -1,0 +1,761 @@
+/*
+ * YunX (云析) 鸿蒙版 - 个人云盘管理（二级页）
+ * Copyright (C) 2026 CYQawa  (AGPL-3.0)
+ *
+ * 从「我的 → 个人云盘」进入。
+ * 支持夸克 / UC / 百度 / 123 云盘 / 迅雷：
+ * - 查看空间配额（已用 / 总容量）
+ * - 浏览目录与搜索过滤
+ * - 获取直链并一键加入下载队列
+ * - 新建文件夹、重命名、删除（二次确认）
+ */
+
+import { promptAction, router } from '@kit.ArkUI';
+import { Log } from '../common/Log';
+import { SettingsStore } from '../common/SettingsStore';
+import { AppTheme } from '../common/SystemBar';
+import { Type, Weight } from '../common/Type';
+import { DownloadEngine } from '../download/DownloadEngine';
+import { platformDisplayName, platformLogo, SharePlatform } from '../model/Platform';
+import { ShareFile } from '../model/ShareModels';
+import { DriveQuota } from '../platform/PersonalDriveApi';
+import { PersonalDriveRegistry } from '../platform/PersonalDriveRegistry';
+import { LoginSheet } from '../view/LoginSheet';
+
+class DriveCrumb {
+  id: string = '';
+  name: string = '';
+
+  constructor(id: string, name: string) {
+    this.id = id;
+    this.name = name;
+  }
+}
+
+@Entry
+@Component
+struct CloudDrivePage {
+  @StorageProp('isDarkMode') isDark: boolean = false;
+  @StorageProp('sys_status_bar_height') statusBarH: number = 38;
+  @State activePlatform: SharePlatform = SharePlatform.QUARK;
+  @State files: ShareFile[] = [];
+  @State crumbs: DriveCrumb[] = [];
+  @State quota: DriveQuota | null = null;
+  @State loading: boolean = false;
+  @State errorMsg: string = '';
+  @State searchKeyword: string = '';
+
+  // 弹窗控制（单 bindSheet 分流）
+  @State showLogin: boolean = false;
+  @State showNewFolder: boolean = false;
+  @State showRename: boolean = false;
+  @State folderNameInput: string = '';
+  @State renameTarget: ShareFile | null = null;
+  @State renameInput: string = '';
+  @State submitting: boolean = false;
+
+  aboutToAppear(): void {
+    // 优先选中第一个已登录的平台
+    const list = PersonalDriveRegistry.supportedPlatforms();
+    for (let i = 0; i < list.length; i++) {
+      if (SettingsStore.get().getCookie(list[i]).length > 0) {
+        this.activePlatform = list[i];
+        break;
+      }
+    }
+    this.loadCurrentDir();
+  }
+
+  build() {
+    Column({ space: 0 }) {
+      this.header()
+      this.platformTabs()
+
+      if (!this.isLoggedIn()) {
+        this.notLoggedInState()
+      } else {
+        Column({ space: 10 }) {
+          if (this.quota !== null && this.quota.total > 0) {
+            this.quotaCard()
+          }
+          this.toolbarRow()
+
+          if (this.loading) {
+            Column({ space: 10 }) {
+              LoadingProgress()
+                .width(32)
+                .height(32)
+                .color($r('app.color.brand_primary'))
+              Text('正在加载云盘文件…')
+                .fontSize(Type.sub)
+                .fontColor(AppTheme.textSecondary(this.isDark))
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .justifyContent(FlexAlign.Center)
+          } else if (this.errorMsg.length > 0) {
+            Column({ space: 12 }) {
+              SymbolGlyph($r('sys.symbol.exclamationmark_triangle_fill'))
+                .fontSize(36)
+                .fontColor([$r('app.color.danger')])
+              Text(this.errorMsg)
+                .fontSize(Type.sub)
+                .fontColor(AppTheme.textSecondary(this.isDark))
+                .textAlign(TextAlign.Center)
+                .padding({ left: 24, right: 24 })
+              Button('重试')
+                .fontSize(Type.sub)
+                .height(34)
+                .padding({ left: 18, right: 18 })
+                .backgroundColor($r('app.color.brand_primary'))
+                .fontColor(Color.White)
+                .borderRadius(17)
+                .onClick(() => {
+                  this.loadCurrentDir();
+                })
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .justifyContent(FlexAlign.Center)
+          } else if (this.filteredFiles().length === 0) {
+            Column({ space: 10 }) {
+              SymbolGlyph($r('sys.symbol.folder_fill'))
+                .fontSize(38)
+                .fontColor([AppTheme.textSecondary(this.isDark)])
+              Text(this.searchKeyword.length > 0 ? '没有匹配的文件' : '当前目录为空')
+                .fontSize(Type.sub)
+                .fontColor(AppTheme.textSecondary(this.isDark))
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .justifyContent(FlexAlign.Center)
+          } else {
+            List({ space: 8 }) {
+              ForEach(this.filteredFiles(), (item: ShareFile) => {
+                ListItem() {
+                  this.fileRow(item)
+                }
+              }, (item: ShareFile) => `${item.fid}_${item.name}_${item.size}`)
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .scrollBar(BarState.Off)
+          }
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .padding({ left: 16, right: 16, top: 8, bottom: 16 })
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(AppTheme.pageBg(this.isDark))
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .bindSheet(this.showLogin || this.showNewFolder || this.showRename, this.sheetBuilder(), {
+      height: this.showLogin ? SheetSize.LARGE : SheetSize.MEDIUM,
+      dragBar: true,
+      backgroundColor: AppTheme.cardBg(this.isDark),
+      onDisappear: () => {
+        this.showLogin = false;
+        this.showNewFolder = false;
+        this.showRename = false;
+      }
+    })
+  }
+
+  @Builder
+  sheetBuilder() {
+    if (this.showLogin) {
+      LoginSheet({
+        platform: this.activePlatform,
+        onSaved: (cookie: string) => {
+          SettingsStore.get().setCookie(this.activePlatform, cookie);
+          const v = (AppStorage.get<number>('accountVersion') ?? 0) + 1;
+          AppStorage.setOrCreate('accountVersion', v);
+          this.showLogin = false;
+          this.crumbs = [];
+          this.loadCurrentDir();
+        },
+        onClose: () => {
+          this.showLogin = false;
+        }
+      })
+    } else if (this.showNewFolder) {
+      this.newFolderSheet()
+    } else {
+      this.renameSheet()
+    }
+  }
+
+  @Builder
+  header() {
+    Column() {
+      Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
+      Row({ space: 10 }) {
+        Button() {
+          SymbolGlyph($r('sys.symbol.chevron_left'))
+            .fontSize(Type.head)
+            .fontColor([AppTheme.textPrimary(this.isDark)])
+        }
+        .width(34)
+        .height(34)
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .borderRadius(10)
+        .onClick(() => {
+          router.back();
+        })
+
+        Text('个人云盘')
+          .fontSize(Type.title)
+          .fontWeight(Weight.strong)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .layoutWeight(1)
+
+        if (this.isLoggedIn()) {
+          Button() {
+            SymbolGlyph($r('sys.symbol.plus'))
+              .fontSize(Type.head)
+              .fontColor([$r('app.color.brand_primary')])
+          }
+          .width(34)
+          .height(34)
+          .backgroundColor(AppTheme.brandTint(this.isDark))
+          .borderRadius(10)
+          .onClick(() => {
+            this.folderNameInput = '';
+            this.showNewFolder = true;
+          })
+
+          Button() {
+            SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+              .fontSize(Type.body)
+              .fontColor([AppTheme.textPrimary(this.isDark)])
+          }
+          .width(34)
+          .height(34)
+          .backgroundColor(AppTheme.chipBg(this.isDark))
+          .borderRadius(10)
+          .onClick(() => {
+            this.loadCurrentDir();
+          })
+        }
+      }
+      .width('100%')
+      .height(48)
+      .padding({ left: 16, right: 16 })
+    }
+    .width('100%')
+  }
+
+  @Builder
+  platformTabs() {
+    Scroll() {
+      Row({ space: 8 }) {
+        ForEach(PersonalDriveRegistry.supportedPlatforms(), (p: SharePlatform) => {
+          Row({ space: 6 }) {
+            Image(platformLogo(p))
+              .width(18)
+              .height(18)
+              .borderRadius(5)
+            Text(platformDisplayName(p))
+              .fontSize(Type.cap)
+              .fontWeight(this.activePlatform === p ? Weight.medium : Weight.normal)
+              .fontColor(this.activePlatform === p ? Color.White : AppTheme.textPrimary(this.isDark))
+            if (SettingsStore.get().getCookie(p).length > 0 && this.activePlatform !== p) {
+              SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
+                .fontSize(12)
+                .fontColor([$r('app.color.success')])
+            }
+          }
+          .padding({ left: 10, right: 12, top: 7, bottom: 7 })
+          .backgroundColor(this.activePlatform === p ? $r('app.color.brand_primary') : AppTheme.cardBg(this.isDark))
+          .borderRadius(16)
+          .border({
+            width: 1,
+            color: this.activePlatform === p ? Color.Transparent : AppTheme.cardBorder(this.isDark)
+          })
+          .onClick(() => {
+            if (this.activePlatform !== p) {
+              this.activePlatform = p;
+              this.crumbs = [];
+              this.searchKeyword = '';
+              this.quota = null;
+              this.loadCurrentDir();
+            }
+          })
+        }, (p: SharePlatform) => p)
+      }
+      .padding({ left: 16, right: 16, top: 6, bottom: 6 })
+    }
+    .scrollable(ScrollDirection.Horizontal)
+    .scrollBar(BarState.Off)
+    .width('100%')
+  }
+
+  @Builder
+  quotaCard() {
+    Column({ space: 6 }) {
+      Row() {
+        Text('存储空间')
+          .fontSize(Type.cap)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+          .layoutWeight(1)
+        Text(`${DownloadEngine.formatSize(this.quota?.used ?? 0)} / ${DownloadEngine.formatSize(this.quota?.total ?? 0)}`)
+          .fontSize(Type.cap)
+          .fontWeight(Weight.medium)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+      }
+      .width('100%')
+
+      Progress({
+        value: this.quotaPercent(),
+        total: 100,
+        type: ProgressType.Linear
+      })
+        .width('100%')
+        .height(5)
+        .color(this.quotaPercent() > 90 ? $r('app.color.danger') : $r('app.color.brand_primary'))
+        .backgroundColor(AppTheme.divider(this.isDark))
+        .borderRadius(3)
+    }
+    .width('100%')
+    .padding(12)
+    .backgroundColor(AppTheme.cardBg(this.isDark))
+    .borderRadius(14)
+    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+  }
+
+  @Builder
+  toolbarRow() {
+    Column({ space: 8 }) {
+      TextInput({ text: this.searchKeyword, placeholder: '搜索当前目录文件' })
+        .height(38)
+        .backgroundColor(AppTheme.cardBg(this.isDark))
+        .borderRadius(12)
+        .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+        .fontSize(Type.sub)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .placeholderColor(AppTheme.textSecondary(this.isDark))
+        .padding({ left: 12, right: 12 })
+        .onChange((v: string) => {
+          this.searchKeyword = v;
+        })
+
+      if (this.crumbs.length > 0) {
+        Row({ space: 8 }) {
+          Button() {
+            Row({ space: 4 }) {
+              SymbolGlyph($r('sys.symbol.chevron_left'))
+                .fontSize(Type.cap)
+                .fontColor([$r('app.color.brand_primary')])
+              Text('上一级')
+                .fontSize(Type.cap)
+                .fontColor($r('app.color.brand_primary'))
+            }
+          }
+          .height(28)
+          .padding({ left: 10, right: 12 })
+          .backgroundColor(AppTheme.brandTint(this.isDark))
+          .borderRadius(14)
+          .onClick(() => {
+            this.goBackDir();
+          })
+
+          Text(this.breadcrumbText())
+            .fontSize(Type.cap)
+            .fontColor(AppTheme.textSecondary(this.isDark))
+            .layoutWeight(1)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .width('100%')
+      }
+    }
+    .width('100%')
+  }
+
+  @Builder
+  fileRow(item: ShareFile) {
+    Row({ space: 10 }) {
+      Column() {
+        SymbolGlyph(item.isDir ? $r('sys.symbol.folder_fill') : this.fileIcon(item.name))
+          .fontSize(Type.head)
+          .fontColor([item.isDir ? $r('app.color.brand_primary') : AppTheme.textSecondary(this.isDark)])
+      }
+      .width(38)
+      .height(38)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(item.isDir ? AppTheme.brandTint(this.isDark) : AppTheme.chipBg(this.isDark))
+      .borderRadius(10)
+
+      Column({ space: 2 }) {
+        Text(item.name)
+          .fontSize(Type.body)
+          .fontWeight(Weight.medium)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(item.isDir ? '文件夹' : DownloadEngine.formatSize(item.size))
+          .fontSize(Type.cap)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      .onClick(() => {
+        if (item.isDir) {
+          this.openDir(item);
+        }
+      })
+
+      if (item.isDir) {
+        Button('打开')
+          .fontSize(Type.cap)
+          .height(30)
+          .padding({ left: 12, right: 12 })
+          .backgroundColor(AppTheme.chipBg(this.isDark))
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .borderRadius(9)
+          .onClick(() => {
+            this.openDir(item);
+          })
+      } else {
+        Button() {
+          SymbolGlyph($r('sys.symbol.arrow_down_circle'))
+            .fontSize(Type.body)
+            .fontColor([Color.White])
+        }
+        .width(32)
+        .height(32)
+        .backgroundColor($r('app.color.brand_primary'))
+        .borderRadius(9)
+        .onClick(() => {
+          this.downloadPersonalFile(item);
+        })
+      }
+
+      Button() {
+        SymbolGlyph($r('sys.symbol.doc_text'))
+          .fontSize(Type.sub)
+          .fontColor([AppTheme.textSecondary(this.isDark)])
+      }
+      .width(32)
+      .height(32)
+      .backgroundColor(AppTheme.chipBg(this.isDark))
+      .borderRadius(9)
+      .onClick(() => {
+        this.renameTarget = item;
+        this.renameInput = item.name;
+        this.showRename = true;
+      })
+
+      Button() {
+        SymbolGlyph($r('sys.symbol.trash'))
+          .fontSize(Type.sub)
+          .fontColor([$r('app.color.danger')])
+      }
+      .width(32)
+      .height(32)
+      .backgroundColor(AppTheme.dangerBg(this.isDark))
+      .borderRadius(9)
+      .onClick(() => {
+        this.confirmDelete(item);
+      })
+    }
+    .width('100%')
+    .padding(12)
+    .backgroundColor(AppTheme.cardBg(this.isDark))
+    .borderRadius(14)
+    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+  }
+
+  @Builder
+  notLoggedInState() {
+    Column({ space: 14 }) {
+      Image(platformLogo(this.activePlatform))
+        .width(56)
+        .height(56)
+        .borderRadius(14)
+      Text(`尚未登录${platformDisplayName(this.activePlatform)}`)
+        .fontSize(Type.head)
+        .fontWeight(Weight.strong)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+      Text('登录后即可浏览个人文件、新建文件夹或高速下载')
+        .fontSize(Type.sub)
+        .fontColor(AppTheme.textSecondary(this.isDark))
+        .textAlign(TextAlign.Center)
+        .padding({ left: 32, right: 32 })
+      Button(`登录${platformDisplayName(this.activePlatform)}`)
+        .fontSize(Type.body)
+        .fontWeight(Weight.medium)
+        .height(40)
+        .padding({ left: 22, right: 22 })
+        .backgroundColor($r('app.color.brand_primary'))
+        .fontColor(Color.White)
+        .borderRadius(20)
+        .onClick(() => {
+          this.showLogin = true;
+        })
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
+  newFolderSheet() {
+    Column({ space: 14 }) {
+      Text('新建文件夹')
+        .fontSize(Type.head)
+        .fontWeight(Weight.strong)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .width('100%')
+      TextInput({ text: this.folderNameInput, placeholder: '输入文件夹名称' })
+        .height(42)
+        .backgroundColor(AppTheme.inputBg(this.isDark))
+        .borderRadius(12)
+        .fontSize(Type.body)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .onChange((v: string) => {
+          this.folderNameInput = v;
+        })
+      Button(this.submitting ? '创建中…' : '创建')
+        .fontSize(Type.body)
+        .fontWeight(Weight.medium)
+        .width('100%')
+        .height(42)
+        .enabled(!this.submitting && this.folderNameInput.trim().length > 0)
+        .backgroundColor($r('app.color.brand_primary'))
+        .fontColor(Color.White)
+        .borderRadius(12)
+        .onClick(() => {
+          this.doCreateFolder();
+        })
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 18, bottom: 24 })
+  }
+
+  @Builder
+  renameSheet() {
+    Column({ space: 14 }) {
+      Text('重命名')
+        .fontSize(Type.head)
+        .fontWeight(Weight.strong)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .width('100%')
+      TextInput({ text: this.renameInput, placeholder: '输入新名称' })
+        .height(42)
+        .backgroundColor(AppTheme.inputBg(this.isDark))
+        .borderRadius(12)
+        .fontSize(Type.body)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .onChange((v: string) => {
+          this.renameInput = v;
+        })
+      Button(this.submitting ? '提交中…' : '确定')
+        .fontSize(Type.body)
+        .fontWeight(Weight.medium)
+        .width('100%')
+        .height(42)
+        .enabled(!this.submitting && this.renameInput.trim().length > 0)
+        .backgroundColor($r('app.color.brand_primary'))
+        .fontColor(Color.White)
+        .borderRadius(12)
+        .onClick(() => {
+          this.doRename();
+        })
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 18, bottom: 24 })
+  }
+
+  // ---------- 逻辑 ----------
+
+  private isLoggedIn(): boolean {
+    return SettingsStore.get().getCookie(this.activePlatform).length > 0;
+  }
+
+  private currentDirId(): string {
+    return this.crumbs.length > 0 ? this.crumbs[this.crumbs.length - 1].id : '';
+  }
+
+  private breadcrumbText(): string {
+    const parts: string[] = ['根目录'];
+    for (let i = 0; i < this.crumbs.length; i++) {
+      parts.push(this.crumbs[i].name);
+    }
+    return parts.join(' / ');
+  }
+
+  private filteredFiles(): ShareFile[] {
+    const kw = this.searchKeyword.trim().toLowerCase();
+    if (kw.length === 0) {
+      return this.files;
+    }
+    return this.files.filter((f) => f.name.toLowerCase().indexOf(kw) >= 0);
+  }
+
+  private quotaPercent(): number {
+    if (this.quota === null || this.quota.total <= 0) {
+      return 0;
+    }
+    return Math.min(100, Math.max(0, Math.round(this.quota.used / this.quota.total * 100)));
+  }
+
+  private async loadCurrentDir(): Promise<void> {
+    if (!this.isLoggedIn()) {
+      this.files = [];
+      this.errorMsg = '';
+      return;
+    }
+    const api = PersonalDriveRegistry.apiFor(this.activePlatform);
+    if (api === null) {
+      return;
+    }
+    const cookie = SettingsStore.get().getCookie(this.activePlatform);
+    this.loading = true;
+    this.errorMsg = '';
+    try {
+      if (this.quota === null) {
+        api.getQuota(cookie).then((q) => {
+          this.quota = q;
+        }).catch(() => {
+        });
+      }
+      this.files = await api.listPersonalDir(this.currentDirId(), cookie);
+    } catch (e) {
+      const err = e as Error;
+      this.errorMsg = err.message;
+      Log.err('加载个人云盘失败', err);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private openDir(dir: ShareFile): void {
+    this.crumbs.push(new DriveCrumb(dir.fid, dir.name));
+    this.searchKeyword = '';
+    this.loadCurrentDir();
+  }
+
+  private goBackDir(): void {
+    if (this.crumbs.length > 0) {
+      this.crumbs.pop();
+      this.searchKeyword = '';
+      this.loadCurrentDir();
+    }
+  }
+
+  private async downloadPersonalFile(item: ShareFile): Promise<void> {
+    const api = PersonalDriveRegistry.apiFor(this.activePlatform);
+    if (api === null) {
+      return;
+    }
+    const cookie = SettingsStore.get().getCookie(this.activePlatform);
+    try {
+      promptAction.showToast({ message: '正在获取直链…' });
+      const entry = await api.getPersonalDownloadUrl(item.fid, cookie);
+      if (entry.size <= 0 && item.size > 0) {
+        entry.size = item.size;
+      }
+      const task = DownloadEngine.get().create(entry, item.name);
+      DownloadEngine.get().start(task.id);
+      promptAction.showToast({ message: `已开始下载：${item.name}` });
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: `下载失败：${err.message}` });
+    }
+  }
+
+  private async doCreateFolder(): Promise<void> {
+    const name = this.folderNameInput.trim();
+    if (name.length === 0 || this.submitting) {
+      return;
+    }
+    const api = PersonalDriveRegistry.apiFor(this.activePlatform);
+    if (api === null) {
+      return;
+    }
+    this.submitting = true;
+    try {
+      await api.createPersonalFolder(this.currentDirId(), name, SettingsStore.get().getCookie(this.activePlatform));
+      this.showNewFolder = false;
+      promptAction.showToast({ message: '文件夹已创建' });
+      this.loadCurrentDir();
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: `创建失败：${err.message}` });
+    } finally {
+      this.submitting = false;
+    }
+  }
+
+  private async doRename(): Promise<void> {
+    const name = this.renameInput.trim();
+    if (name.length === 0 || this.renameTarget === null || this.submitting) {
+      return;
+    }
+    const api = PersonalDriveRegistry.apiFor(this.activePlatform);
+    if (api === null) {
+      return;
+    }
+    this.submitting = true;
+    try {
+      await api.renamePersonalFile(this.renameTarget.fid, name, SettingsStore.get().getCookie(this.activePlatform));
+      this.showRename = false;
+      promptAction.showToast({ message: '重命名成功' });
+      this.loadCurrentDir();
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: `重命名失败：${err.message}` });
+    } finally {
+      this.submitting = false;
+    }
+  }
+
+  private confirmDelete(item: ShareFile): void {
+    promptAction.showDialog({
+      title: '删除云盘文件',
+      message: `确定要删除「${item.name}」吗？`,
+      buttons: [
+        { text: '取消', color: AppTheme.textSecondary(this.isDark) },
+        { text: '删除', color: $r('app.color.danger') }
+      ]
+    }).then(async (res) => {
+      if (res.index !== 1) {
+        return;
+      }
+      const api = PersonalDriveRegistry.apiFor(this.activePlatform);
+      if (api === null) {
+        return;
+      }
+      try {
+        await api.deletePersonalFileById(item.fid, SettingsStore.get().getCookie(this.activePlatform));
+        promptAction.showToast({ message: '已删除' });
+        this.loadCurrentDir();
+      } catch (e) {
+        const err = e as Error;
+        promptAction.showToast({ message: `删除失败：${err.message}` });
+      }
+    }).catch(() => {
+    });
+  }
+
+  private fileIcon(name: string): Resource {
+    const dot = name.lastIndexOf('.');
+    const ext = dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';
+    if ('jpg|jpeg|png|gif|webp|bmp|svg|heic'.indexOf(ext) >= 0) {
+      return $r('sys.symbol.camera');
+    }
+    if ('mp4|mkv|avi|mov|flv|wmv|webm|m3u8|ts'.indexOf(ext) >= 0) {
+      return $r('sys.symbol.play_circle');
+    }
+    if ('mp3|flac|wav|aac|ogg|m4a|opus'.indexOf(ext) >= 0) {
+      return $r('sys.symbol.waveform');
+    }
+    if ('zip|rar|7z|tar|gz|bz2|xz'.indexOf(ext) >= 0) {
+      return $r('sys.symbol.archivebox');
+    }
+    return $r('sys.symbol.doc_text');
+  }
+}

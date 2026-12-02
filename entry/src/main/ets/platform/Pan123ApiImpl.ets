@@ -26,6 +26,7 @@ import { DownloadEntry, ShareDetail, ShareFile } from '../model/ShareModels';
 import { SharePlatform } from '../model/Platform';
 import { HttpClient, HttpRequest, HttpResponse } from '../network/HttpClient';
 import { NetdiskApi } from './NetdiskApi';
+import { DriveQuota, PersonalDriveApi } from './PersonalDriveApi';
 
 /** 123 云盘接口常量（对齐 Android Pan123Constants） */
 class Pan123Constants {
@@ -167,7 +168,9 @@ class Pan123SharePage {
   hasMore: boolean = false;
 }
 
-export class Pan123Api implements NetdiskApi {
+export class Pan123Api implements NetdiskApi, PersonalDriveApi {
+  /** 个人文件信息缓存：fileId → Pan123FileRef */
+  private static personalRefs: Map<string, Pan123FileRef> = new Map<string, Pan123FileRef>();
   /** 设备标识（loginuuid）：进程内缓存 + preferences 持久化（键 pan123.device_id） */
   private static deviceUuid: string = '';
 
@@ -941,5 +944,136 @@ export class Pan123Api implements NetdiskApi {
       }
     }
     return out;
+  }
+
+  // ---------- PersonalDriveApi（个人云盘管理） ----------
+
+  async getQuota(cookie: string): Promise<DriveQuota | null> {
+    const token = Pan123Api.tokenOf(cookie);
+    if (token.length === 0) {
+      return null;
+    }
+    try {
+      const resp = await this.getAuth(Pan123Constants.USER_INFO_URL, Pan123Api.USER_INFO_PATH, token);
+      if (Pan123Api.int(resp.code, -1) !== 0 || resp.data === undefined || resp.data === null) {
+        return null;
+      }
+      return new DriveQuota(resp.data.SpaceUsed ?? 0, resp.data.SpacePermanent ?? 0);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async listPersonalDir(dirId: string, cookie: string): Promise<ShareFile[]> {
+    const token = Pan123Api.tokenOf(cookie);
+    if (token.length === 0) {
+      throw new Error('请先登录 123 云盘');
+    }
+    const parentId = dirId.length > 0 ? dirId : '0';
+    const path = '/b/api/file/list/new';
+    const url = `https://www.123pan.com${path}?driveId=0&limit=100&next=0` +
+      `&orderBy=file_name&orderDirection=asc&parentFileId=${encodeURIComponent(parentId)}&trashed=false&Page=1`;
+    const resp = await this.getAuth(url, path, token);
+    if (Pan123Api.int(resp.code, -1) !== 0) {
+      throw new Error(`123 云盘：${Pan123Api.text(resp.message) || '获取目录失败'}`);
+    }
+    const items = resp.data?.InfoList ?? [];
+    const files: ShareFile[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const fid = Pan123Api.text(it.FileId);
+      const name = Pan123Api.text(it.FileName);
+      const isDir = Pan123Api.int(it.Type, 0) === 1;
+      const size = isDir ? 0 : Pan123Api.int(it.Size, 0);
+      if (!isDir && fid.length > 0) {
+        const ref = new Pan123FileRef();
+        ref.fileId = fid;
+        ref.size = size;
+        ref.s3KeyFlag = Pan123Api.text(it.S3KeyFlag);
+        ref.etag = Pan123Api.text(it.Etag);
+        Pan123Api.personalRefs.set(fid, ref);
+      }
+      const f = new ShareFile();
+      f.fid = fid;
+      f.name = name;
+      f.isDir = isDir;
+      f.size = size;
+      files.push(f);
+    }
+    return files;
+  }
+
+  async getPersonalDownloadUrl(fid: string, cookie: string): Promise<DownloadEntry> {
+    const token = Pan123Api.tokenOf(cookie);
+    if (token.length === 0) {
+      throw new Error('请先登录 123 云盘');
+    }
+    const ref = Pan123Api.personalRefs.get(fid);
+    const path = '/b/api/file/download_info';
+    const url = `https://www.123pan.com${path}`;
+    const body = `{"driveId":0,"etag":"${ref?.etag ?? ''}","fileId":${fid},"s3keyFlag":"${ref?.s3KeyFlag ?? ''}","type":0,"fileName":"","size":${ref?.size ?? 0}}`;
+    const resp = await this.postAuth(url, path, body, token,
+      Pan123Constants.PLATFORM_WEB, Pan123Constants.APP_VERSION_WEB);
+    if (Pan123Api.int(resp.code, -1) !== 0) {
+      throw new Error(`123 云盘：${Pan123Api.text(resp.message) || '取直链失败'}`);
+    }
+    const rawUrl = Pan123Api.text(resp.data?.DownloadUrl);
+    if (rawUrl.length === 0) {
+      throw new Error('123 云盘未返回下载链接');
+    }
+    const finalUrl = await this.followRedirect(rawUrl);
+    const entry = new DownloadEntry();
+    entry.url = finalUrl;
+    entry.size = ref?.size ?? 0;
+    entry.headers = { 'User-Agent': Pan123Constants.WEB_UA };
+    return entry;
+  }
+
+  async createPersonalFolder(parentId: string, name: string, cookie: string): Promise<void> {
+    const token = Pan123Api.tokenOf(cookie);
+    if (token.length === 0) {
+      throw new Error('请先登录 123 云盘');
+    }
+    const pdir = parentId.length > 0 ? parentId : '0';
+    const path = '/b/api/file/upload_request';
+    const url = `https://www.123pan.com${path}`;
+    const safeName = name.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const body = `{"driveId":0,"etag":"","fileName":"${safeName}","parentFileId":${pdir},"size":0,"type":1,"duplicate":1}`;
+    const resp = await this.postAuth(url, path, body, token,
+      Pan123Constants.PLATFORM_WEB, Pan123Constants.APP_VERSION_WEB);
+    if (Pan123Api.int(resp.code, -1) !== 0) {
+      throw new Error(`123 云盘：${Pan123Api.text(resp.message) || '新建文件夹失败'}`);
+    }
+  }
+
+  async renamePersonalFile(fid: string, newName: string, cookie: string): Promise<void> {
+    const token = Pan123Api.tokenOf(cookie);
+    if (token.length === 0) {
+      throw new Error('请先登录 123 云盘');
+    }
+    const path = '/b/api/file/rename';
+    const url = `https://www.123pan.com${path}`;
+    const safeName = newName.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const body = `{"driveId":0,"fileId":${fid},"fileName":"${safeName}"}`;
+    const resp = await this.postAuth(url, path, body, token,
+      Pan123Constants.PLATFORM_WEB, Pan123Constants.APP_VERSION_WEB);
+    if (Pan123Api.int(resp.code, -1) !== 0) {
+      throw new Error(`123 云盘：${Pan123Api.text(resp.message) || '重命名失败'}`);
+    }
+  }
+
+  async deletePersonalFileById(fid: string, cookie: string): Promise<void> {
+    const token = Pan123Api.tokenOf(cookie);
+    if (token.length === 0) {
+      throw new Error('请先登录 123 云盘');
+    }
+    const path = '/b/api/file/trash';
+    const url = `https://www.123pan.com${path}`;
+    const body = `{"driveId":0,"fileTrashInfoList":[{"fileId":${fid}}],"operation":true}`;
+    const resp = await this.postAuth(url, path, body, token,
+      Pan123Constants.PLATFORM_WEB, Pan123Constants.APP_VERSION_WEB);
+    if (Pan123Api.int(resp.code, -1) !== 0) {
+      throw new Error(`123 云盘：${Pan123Api.text(resp.message) || '删除失败'}`);
+    }
   }
 }

@@ -23,6 +23,7 @@ import { HttpClient, HttpRequest, HttpResponse } from '../network/HttpClient';
 import { SharePlatform } from '../model/Platform';
 import { DownloadEntry, ShareDetail, ShareFile } from '../model/ShareModels';
 import { NetdiskApi } from './NetdiskApi';
+import { DriveQuota, PersonalDriveApi } from './PersonalDriveApi';
 
 /** sharepage/token 响应里的 data */
 interface UcTokenData {
@@ -93,6 +94,17 @@ interface UcAccountResp {
   data?: UcAccountData;
 }
 
+interface UcMemberData {
+  use_capacity?: number;
+  total_capacity?: number;
+}
+
+interface UcMemberResp {
+  status?: number;
+  message?: string;
+  data?: UcMemberData;
+}
+
 /**
  * UC 网盘（NetdiskApi 实现）。
  *
@@ -102,7 +114,7 @@ interface UcAccountResp {
  * - UC 的 OSS 直链按 Referer 档位限速：下载头缺 Referer 会被压到 ~100KB/s，
  *   游客态缺 `__pugs` 则直接 403（RequestDeniedByCallback）。
  */
-export class UcApi implements NetdiskApi {
+export class UcApi implements NetdiskApi, PersonalDriveApi {
   // ---------- 常量（全部对齐 UCConstants.kt） ----------
 
   /** 登录态 UA（UC 网盘客户端） */
@@ -607,5 +619,120 @@ export class UcApi implements NetdiskApi {
       }
     }
     return '"' + out + '"';
+  }
+
+  // ---------- PersonalDriveApi（个人云盘管理） ----------
+
+  async getQuota(cookie: string): Promise<DriveQuota | null> {
+    if (cookie.trim().length === 0) {
+      return null;
+    }
+    try {
+      const url = 'https://pc-api.uc.cn/1/clouddrive/member?pr=UCBrowser&fr=pc&fetch_subscribe=true&fetch_identity=true';
+      const req = HttpRequest.get(url, UcApi.headers(cookie, false));
+      const res = await HttpClient.send(req);
+      if (!res.ok() || res.text.length === 0) {
+        return null;
+      }
+      const resp = JSON.parse(res.text) as UcMemberResp;
+      if (UcApi.num(resp.status) !== 200 || resp.data === undefined) {
+        return null;
+      }
+      return new DriveQuota(UcApi.num(resp.data.use_capacity), UcApi.num(resp.data.total_capacity));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async listPersonalDir(dirId: string, cookie: string): Promise<ShareFile[]> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录 UC 网盘');
+    }
+    const pdir = dirId.length > 0 ? dirId : UcApi.ROOT_FID;
+    const url = `https://pc-api.uc.cn/1/clouddrive/file/sort?pr=UCBrowser&fr=pc` +
+      `&pdir_fid=${encodeURIComponent(pdir)}&_page=1&_size=100&_fetch_total=1&_sort=file_type:asc,updated_at:desc`;
+    const res = await HttpClient.send(HttpRequest.get(url, UcApi.headers(cookie, false)));
+    const resp = UcApi.parseListResp(res);
+    UcApi.ensureStatusOk(resp.status, resp.message);
+    const items = resp.data?.list ?? [];
+    const files: ShareFile[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const f = new ShareFile();
+      f.fid = UcApi.str(it.fid);
+      f.name = UcApi.str(it.file_name);
+      f.isDir = UcApi.bool(it.dir);
+      f.size = f.isDir ? 0 : UcApi.num(it.size);
+      f.updatedAt = UcApi.parseTime(UcApi.str(it.updated_at));
+      files.push(f);
+    }
+    return files;
+  }
+
+  async getPersonalDownloadUrl(fid: string, cookie: string): Promise<DownloadEntry> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录 UC 网盘');
+    }
+    const body = `{"fids":[${UcApi.jstr(fid)}]}`;
+    const res = await HttpClient.send(
+      HttpRequest.post(UcApi.DOWNLOAD_URL, body, UcApi.requestHeaders(cookie, false)));
+    const resp = UcApi.parseDownloadResp(res);
+    if (UcApi.num(resp.status) !== 200) {
+      throw new Error(UcApi.downloadError(false, UcApi.num(resp.code), UcApi.str(resp.message)));
+    }
+    const items = resp.data ?? [];
+    if (items.length === 0) {
+      throw new Error('UC 网盘未返回下载链接');
+    }
+    const item = items[0];
+    const url = UcApi.str(item.download_url);
+    if (url.length === 0) {
+      throw new Error('UC 网盘未返回有效下载链接');
+    }
+    const entry = new DownloadEntry();
+    entry.name = UcApi.str(item.file_name);
+    entry.url = url;
+    entry.size = UcApi.num(item.size);
+    entry.headers = {
+      'User-Agent': UcApi.USER_AGENT,
+      'Referer': UcApi.DOWNLOAD_REFERER,
+      'Origin': UcApi.WEB_ORIGIN,
+      'Cookie': cookie
+    };
+    return entry;
+  }
+
+  async createPersonalFolder(parentId: string, name: string, cookie: string): Promise<void> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录 UC 网盘');
+    }
+    const pdir = parentId.length > 0 ? parentId : UcApi.ROOT_FID;
+    const url = 'https://pc-api.uc.cn/1/clouddrive/file?pr=UCBrowser&fr=pc';
+    const body = `{"pdir_fid":${UcApi.jstr(pdir)},"file_name":${UcApi.jstr(name)},"dir_path":"","dir_init_lock":false}`;
+    const res = await HttpClient.send(HttpRequest.post(url, body, UcApi.headers(cookie, true)));
+    const resp = UcApi.parseTokenResp(res);
+    UcApi.ensureStatusOk(resp.status, resp.message);
+  }
+
+  async renamePersonalFile(fid: string, newName: string, cookie: string): Promise<void> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录 UC 网盘');
+    }
+    const url = 'https://pc-api.uc.cn/1/clouddrive/file/rename?pr=UCBrowser&fr=pc';
+    const body = `{"fid":${UcApi.jstr(fid)},"file_name":${UcApi.jstr(newName)}}`;
+    const res = await HttpClient.send(HttpRequest.post(url, body, UcApi.headers(cookie, true)));
+    const resp = UcApi.parseTokenResp(res);
+    UcApi.ensureStatusOk(resp.status, resp.message);
+  }
+
+  async deletePersonalFileById(fid: string, cookie: string): Promise<void> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录 UC 网盘');
+    }
+    const url = 'https://pc-api.uc.cn/1/clouddrive/file/delete?pr=UCBrowser&fr=pc';
+    const body = `{"action_type":2,"filelist":[${UcApi.jstr(fid)}],"exclude_fids":[]}`;
+    const res = await HttpClient.send(HttpRequest.post(url, body, UcApi.headers(cookie, true)));
+    const resp = UcApi.parseTokenResp(res);
+    UcApi.ensureStatusOk(resp.status, resp.message);
   }
 }

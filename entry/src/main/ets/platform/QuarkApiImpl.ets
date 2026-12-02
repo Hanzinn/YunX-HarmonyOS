@@ -18,6 +18,7 @@ import { HttpClient, HttpRequest, HttpResponse } from '../network/HttpClient';
 import { SharePlatform } from '../model/Platform';
 import { DownloadEntry, ShareDetail, ShareFile } from '../model/ShareModels';
 import { NetdiskApi } from './NetdiskApi';
+import { DriveQuota, PersonalDriveApi } from './PersonalDriveApi';
 
 /** sharepage/token 响应里的 data */
 interface QuarkTokenData {
@@ -91,6 +92,17 @@ interface QuarkAccountResp {
   data?: QuarkAccountData;
 }
 
+interface QuarkMemberData {
+  use_capacity?: number;
+  total_capacity?: number;
+}
+
+interface QuarkMemberResp {
+  status?: number;
+  message?: string;
+  data?: QuarkMemberData;
+}
+
 /**
  * 夸克网盘（NetdiskApi 实现）。
  *
@@ -100,7 +112,7 @@ interface QuarkAccountResp {
  * - 取直链走「免转存」通道：file/download 的 body 直接带 pwd_id / stoken / fids / fids_token，
  *   登录态用账号 Cookie，游客态不带 Cookie 并回带响应下发的 `__pugs`。
  */
-export class QuarkApi implements NetdiskApi {
+export class QuarkApi implements NetdiskApi, PersonalDriveApi {
   // ---------- 常量（全部对齐 QuarkConstants.kt） ----------
 
   /** 夸克网盘客户端 UA：所有解析/下载请求必须携带 */
@@ -565,5 +577,120 @@ export class QuarkApi implements NetdiskApi {
       }
     }
     return '"' + out + '"';
+  }
+
+  // ---------- PersonalDriveApi（个人云盘管理） ----------
+
+  async getQuota(cookie: string): Promise<DriveQuota | null> {
+    if (cookie.trim().length === 0) {
+      return null;
+    }
+    try {
+      const url = 'https://drive-pc.quark.cn/1/clouddrive/member?pr=ucpro&fr=pc&fetch_subscribe=true&fetch_identity=true';
+      const req = HttpRequest.get(url, QuarkApi.headers(cookie, false));
+      const res = await HttpClient.send(req);
+      if (!res.ok() || res.text.length === 0) {
+        return null;
+      }
+      const resp = JSON.parse(res.text) as QuarkMemberResp;
+      if (QuarkApi.num(resp.status) !== 200 || resp.data === undefined) {
+        return null;
+      }
+      return new DriveQuota(QuarkApi.num(resp.data.use_capacity), QuarkApi.num(resp.data.total_capacity));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async listPersonalDir(dirId: string, cookie: string): Promise<ShareFile[]> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录夸克网盘');
+    }
+    const pdir = dirId.length > 0 ? dirId : QuarkApi.ROOT_FID;
+    const url = `https://drive-pc.quark.cn/1/clouddrive/file/sort?pr=ucpro&fr=pc` +
+      `&pdir_fid=${encodeURIComponent(pdir)}&_page=1&_size=100&_fetch_total=1&_sort=file_type:asc,updated_at:desc`;
+    const req = HttpRequest.get(url, QuarkApi.headers(cookie, false));
+    const res = await HttpClient.send(req);
+    const resp = QuarkApi.parseListResp(res);
+    QuarkApi.ensureStatusOk(resp.status, resp.message);
+    const items = resp.data?.list ?? [];
+    const files: ShareFile[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const f = new ShareFile();
+      f.fid = QuarkApi.str(it.fid);
+      f.name = QuarkApi.str(it.file_name);
+      f.isDir = QuarkApi.bool(it.dir);
+      f.size = f.isDir ? 0 : QuarkApi.num(it.size);
+      f.updatedAt = QuarkApi.parseTime(QuarkApi.str(it.updated_at));
+      files.push(f);
+    }
+    return files;
+  }
+
+  async getPersonalDownloadUrl(fid: string, cookie: string): Promise<DownloadEntry> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录夸克网盘');
+    }
+    const body = `{"fids":[${QuarkApi.jstr(fid)}]}`;
+    const req = HttpRequest.post(QuarkApi.DOWNLOAD_URL, body, QuarkApi.headers(cookie, true));
+    const res = await HttpClient.send(req);
+    const resp = QuarkApi.parseDownloadResp(res);
+    if (QuarkApi.num(resp.status) !== 200) {
+      throw new Error(QuarkApi.downloadError(false, QuarkApi.num(resp.code), QuarkApi.str(resp.message)));
+    }
+    const items = resp.data ?? [];
+    if (items.length === 0) {
+      throw new Error('夸克未返回下载链接');
+    }
+    const item = items[0];
+    const url = QuarkApi.str(item.download_url);
+    if (url.length === 0) {
+      throw new Error('夸克未返回有效下载链接');
+    }
+    const entry = new DownloadEntry();
+    entry.name = QuarkApi.str(item.file_name);
+    entry.url = url;
+    entry.size = QuarkApi.num(item.size);
+    entry.headers = {
+      'User-Agent': QuarkApi.API_USER_AGENT,
+      'Referer': QuarkApi.DOWNLOAD_REFERER,
+      'Cookie': cookie
+    };
+    return entry;
+  }
+
+  async createPersonalFolder(parentId: string, name: string, cookie: string): Promise<void> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录夸克网盘');
+    }
+    const pdir = parentId.length > 0 ? parentId : QuarkApi.ROOT_FID;
+    const url = 'https://drive-pc.quark.cn/1/clouddrive/file?pr=ucpro&fr=pc';
+    const body = `{"pdir_fid":${QuarkApi.jstr(pdir)},"file_name":${QuarkApi.jstr(name)},"dir_path":"","dir_init_lock":false}`;
+    const res = await HttpClient.send(HttpRequest.post(url, body, QuarkApi.headers(cookie, true)));
+    const resp = QuarkApi.parseTokenResp(res);
+    QuarkApi.ensureStatusOk(resp.status, resp.message);
+  }
+
+  async renamePersonalFile(fid: string, newName: string, cookie: string): Promise<void> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录夸克网盘');
+    }
+    const url = 'https://drive-pc.quark.cn/1/clouddrive/file/rename?pr=ucpro&fr=pc';
+    const body = `{"fid":${QuarkApi.jstr(fid)},"file_name":${QuarkApi.jstr(newName)}}`;
+    const res = await HttpClient.send(HttpRequest.post(url, body, QuarkApi.headers(cookie, true)));
+    const resp = QuarkApi.parseTokenResp(res);
+    QuarkApi.ensureStatusOk(resp.status, resp.message);
+  }
+
+  async deletePersonalFileById(fid: string, cookie: string): Promise<void> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录夸克网盘');
+    }
+    const url = 'https://drive-pc.quark.cn/1/clouddrive/file/delete?pr=ucpro&fr=pc';
+    const body = `{"action_type":2,"filelist":[${QuarkApi.jstr(fid)}],"exclude_fids":[]}`;
+    const res = await HttpClient.send(HttpRequest.post(url, body, QuarkApi.headers(cookie, true)));
+    const resp = QuarkApi.parseTokenResp(res);
+    QuarkApi.ensureStatusOk(resp.status, resp.message);
   }
 }

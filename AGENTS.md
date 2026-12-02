@@ -26,7 +26,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.24` / `versionCode 1000024` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.25` / `versionCode 1000025` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -305,6 +305,7 @@ curl.exe -sS --max-time 300 -X POST `
 | v1.0.22 | 2026-12-02 | feat | ①解析结果改 **bindSheet 弹窗**（不再往页面插卡片），网盘名 16px 粗体与文件夹标题 13px 副标题**分两行**；关掉弹窗后页面留一行「查看」入口可重开；同一组件只挂一个 bindSheet，登录/文件弹窗靠 `sheetBuilder()` 内部分流。②「我的」页重做：**账号中心卡片**（标题 + 说明 + 右侧「管理」按钮 + 两条统计行带细进度条），点管理进新二级页 `pages/AccountsPage` 看完整列表。③新增 `common/Type.ets` **六级字号体系**（22/20/16/15/13/11），全 App 统一替换，消除 9~19 之间的零散字号 |
 | v1.0.23 | 2026-12-02 | feat | 全应用视觉与交互美化：①接通真实**浅色/深色/跟随系统**主题切换（持久化至 `SettingsStore` 并同步系统栏）；②统一卡片描边/微阴影与二级页顶栏（`DebugLogPage` 去渐变改统一返回栏）；③底栏选中态柔和胶囊底色与字号对齐 `Type.cap`；④解析页新增顶部已完成跳转胶囊、实时平台识别标签、登录提示横幅渲染、视频卡片矢量图标化与网盘登录态标识；⑤下载页新增分类筛选胶囊（全部/进行中/已完成/失败）、空态跳转按钮与状态标签；⑥「我的」页彩色图标徽章；⑦账号管理页新增**视频平台 Cookie 编辑弹窗**；⑧关于页支持复制原项目/鸿蒙仓库链接 |
 | v1.0.24 | 2026-12-02 | feat | 补齐核心未移植功能：①新增 `HlsDownloader.ets`（支持 m3u8 主/子播放列表、AES-128 解密与暂停续传，直接救活 AcFun）；②新增 `BackgroundKeepAlive.ets`（`DATA_TRANSFER` 后台长时任务保活）；③新增 `GitHubApiImpl.ets`（支持仓库/Releases/源码ZIP/直链/用户主页解析）；④新增 `BookmarkStore.ets` 与解析历史/书签弹窗；⑤新增 `DouyinWebSheet.ets`（抖音纯 HTTP 受限时自动切 ArkWeb 过 JS 挑战提取）；⑥下载页新增已完成文件**媒体预览**（图片/视频）与**导出到公共下载目录**；⑦设置页开放 HTTP 代理配置 |
+| v1.0.25 | 2026-12-02 | feat | 新增**个人云盘管理**：定义 `PersonalDriveApi.ets` 与 `PersonalDriveRegistry.ets`，为夸克 / UC / 百度 / 123 云盘 / 迅雷实现个人目录浏览、容量配额查询、直链下载、新建文件夹、重命名与删除；新增 `pages/CloudDrivePage.ets`（支持平台切换、搜索、面包屑导航与内嵌登录），并在「我的」页新增「个人云盘」入口 |
 
 ---
 

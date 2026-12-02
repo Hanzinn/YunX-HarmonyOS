@@ -28,6 +28,7 @@ import { DownloadEntry, ShareDetail, ShareFile } from '../model/ShareModels';
 import { SharePlatform } from '../model/Platform';
 import { HttpClient, HttpRequest, HttpResponse } from '../network/HttpClient';
 import { NetdiskApi } from './NetdiskApi';
+import { DriveQuota, PersonalDriveApi } from './PersonalDriveApi';
 
 /** 百度网盘常量（对齐 Android BaiduConstants） */
 class BaiduConstants {
@@ -174,6 +175,8 @@ interface BaiduResp {
   /** share/transfer 的转存结果 */
   extra?: BaiduTransferExtra;
   result?: BaiduTemplateResult;
+  used?: number;
+  total?: number;
 }
 
 /** 分享列表的一页 */
@@ -198,7 +201,7 @@ class BaiduDlinkAttempt {
   error: string = '';
 }
 
-export class BaiduApi implements NetdiskApi {
+export class BaiduApi implements NetdiskApi, PersonalDriveApi {
   /** bdstoken 缓存：进程内有效，绑定到取到它的 cookie */
   private static bdstoken: string = '';
   private static bdstokenOwner: string = '';
@@ -1065,5 +1068,124 @@ export class BaiduApi implements NetdiskApi {
   private static secondsToMillis(value: string | number | null | undefined): number {
     const seconds: number = BaiduApi.int(value, 0);
     return seconds > 0 ? seconds * 1000 : 0;
+  }
+
+  // ---------- PersonalDriveApi（个人云盘管理） ----------
+
+  async getQuota(cookie: string): Promise<DriveQuota | null> {
+    if (!BaiduConstants.isValidCookie(cookie)) {
+      return null;
+    }
+    try {
+      const req = HttpRequest.get('https://pan.baidu.com/api/quota?checkfree=1&checkexpire=1', {
+        'User-Agent': BaiduConstants.UA_WEB,
+        'Referer': BaiduConstants.YUN_REFERER,
+        'Cookie': cookie
+      });
+      const resp = await this.requestJson(req, '查询容量');
+      if (BaiduApi.int(resp.errno, -1) !== 0) {
+        return null;
+      }
+      return new DriveQuota(resp.used ?? 0, resp.total ?? 0);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async listPersonalDir(dirId: string, cookie: string): Promise<ShareFile[]> {
+    if (!BaiduConstants.isValidCookie(cookie)) {
+      throw new Error('请先登录百度网盘');
+    }
+    const dir = dirId.length > 0 ? dirId : '/';
+    const url = `${BaiduConstants.PERSONAL_LIST_URL}?dir=${encodeURIComponent(dir)}` +
+      '&num=100&page=1&order=name&desc=0&web=web';
+    const req = HttpRequest.get(url, {
+      'User-Agent': BaiduConstants.UA_WEB,
+      'Referer': BaiduConstants.YUN_REFERER,
+      'Cookie': cookie
+    });
+    const resp = await this.requestJson(req, '获取个人文件列表');
+    if (BaiduApi.int(resp.errno, 0) !== 0) {
+      const msg = BaiduApi.text(resp.errmsg);
+      throw new Error(`百度网盘：${msg.length > 0 ? msg : '获取目录失败'}`);
+    }
+    const items = resp.list ?? [];
+    const files: ShareFile[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const f = new ShareFile();
+      f.fid = BaiduApi.text(it.path);
+      f.name = BaiduApi.text(it.server_filename);
+      f.isDir = BaiduApi.int(it.isdir, 0) === 1;
+      f.size = f.isDir ? 0 : BaiduApi.int(it.size, 0);
+      f.updatedAt = BaiduApi.secondsToMillis(it.server_mtime);
+      if (f.fid.length > 0 && f.name.length > 0) {
+        files.push(f);
+      }
+    }
+    return files;
+  }
+
+  async getPersonalDownloadUrl(fid: string, cookie: string): Promise<DownloadEntry> {
+    if (!BaiduConstants.isValidCookie(cookie)) {
+      throw new Error('请先登录百度网盘');
+    }
+    const dlink = await this.locateDownload(fid, cookie);
+    if (dlink.length === 0) {
+      throw new Error('未能获取百度网盘下载直链');
+    }
+    const slash = fid.lastIndexOf('/');
+    const name = slash >= 0 ? fid.substring(slash + 1) : fid;
+    const entry = new DownloadEntry();
+    entry.name = name;
+    entry.url = dlink.startsWith('http://') ? `https://${dlink.substring(7)}` : dlink;
+    entry.headers = {
+      'User-Agent': BaiduConstants.UA_NETDISK,
+      'Referer': BaiduConstants.YUN_REFERER,
+      'Cookie': cookie
+    };
+    return entry;
+  }
+
+  async createPersonalFolder(parentId: string, name: string, cookie: string): Promise<void> {
+    if (!BaiduConstants.isValidCookie(cookie)) {
+      throw new Error('请先登录百度网盘');
+    }
+    const base = parentId.length > 0 && parentId !== '/' ? parentId : '';
+    const ok = await this.createPersonalDir(`${base}/${name}`, cookie);
+    if (!ok) {
+      throw new Error('新建文件夹失败');
+    }
+  }
+
+  async renamePersonalFile(fid: string, newName: string, cookie: string): Promise<void> {
+    if (!BaiduConstants.isValidCookie(cookie)) {
+      throw new Error('请先登录百度网盘');
+    }
+    const token = await this.getBdstoken(cookie);
+    const url = `${BaiduConstants.FILEMANAGER_URL}?opera=rename&async=2&onnest=fail&bdstoken=${encodeURIComponent(token)}`;
+    const safePath = fid.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const safeName = newName.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const filelist = `[{"path":"${safePath}","newname":"${safeName}"}]`;
+    const req = HttpRequest.post(url, `filelist=${encodeURIComponent(filelist)}`, {
+      'User-Agent': BaiduConstants.UA_WEB,
+      'Referer': BaiduConstants.YUN_REFERER,
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'Cookie': cookie
+    });
+    const resp = await this.requestJson(req, '重命名');
+    if (BaiduApi.int(resp.errno, -1) !== 0) {
+      throw new Error('重命名失败');
+    }
+  }
+
+  async deletePersonalFileById(fid: string, cookie: string): Promise<void> {
+    if (!BaiduConstants.isValidCookie(cookie)) {
+      throw new Error('请先登录百度网盘');
+    }
+    const ok = await this.deletePersonalFile(fid, cookie);
+    if (!ok) {
+      throw new Error('删除失败');
+    }
   }
 }

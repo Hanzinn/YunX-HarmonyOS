@@ -26,6 +26,7 @@ import { HttpClient, HttpRequest, HttpResponse } from '../network/HttpClient';
 import { SharePlatform } from '../model/Platform';
 import { DownloadEntry, ShareDetail, ShareFile } from '../model/ShareModels';
 import { NetdiskApi } from './NetdiskApi';
+import { DriveQuota, PersonalDriveApi } from './PersonalDriveApi';
 
 // ---------------------------------------------------------------------------
 // 小工具（JSON 字段可能缺失，统一走这三个函数，避免 any／undefined 判断散落各处）
@@ -542,13 +543,25 @@ interface XunleiDetailEnvelope {
   data?: XunleiDetailData;
 }
 
+interface XunleiQuotaInfo {
+  limit?: number | string;
+  usage?: number | string;
+}
+
 interface XunleiAboutData {
   kind?: string;
+  quota?: XunleiQuotaInfo;
 }
 
 interface XunleiAboutEnvelope {
   kind?: string;
+  quota?: XunleiQuotaInfo;
   data?: XunleiAboutData;
+}
+
+interface XunleiFilesResp {
+  files?: XunleiFileItem[];
+  data?: XunleiDetailData;
 }
 
 interface XunleiDirectLink {
@@ -656,7 +669,7 @@ class XunleiPage {
 // 迅雷网盘实现
 // ---------------------------------------------------------------------------
 
-export class XunleiApi implements NetdiskApi {
+export class XunleiApi implements NetdiskApi, PersonalDriveApi {
   /** captcha 缓存（按设备号 + 过期时间，过期的绝不再用：网页 token 只有 300s） */
   private static captchaToken: string = '';
   private static captchaDeviceId: string = '';
@@ -1280,6 +1293,86 @@ export class XunleiApi implements NetdiskApi {
       out.push(file);
     }
     return out;
+  }
+
+  // ---------- PersonalDriveApi（个人云盘管理） ----------
+
+  async getQuota(cookie: string): Promise<DriveQuota | null> {
+    const token = this.tokenOf(cookie);
+    if (token.length === 0) {
+      return null;
+    }
+    try {
+      const deviceId: string = XunleiDeviceFingerprint.deviceId();
+      const text = await this.panCall(
+        `${XunleiConstants.PAN_BASE}/drive/v1/about`, token, deviceId, 'GET:/drive/v1/about', '', false);
+      const env = JSON.parse(text) as XunleiAboutEnvelope;
+      const q = env.data?.quota ?? env.quota;
+      if (q === undefined) {
+        return null;
+      }
+      const usedVal = typeof q.usage === 'number' ? q.usage : Number.parseInt(`${q.usage ?? 0}`, 10);
+      const totalVal = typeof q.limit === 'number' ? q.limit : Number.parseInt(`${q.limit ?? 0}`, 10);
+      return new DriveQuota(Number.isNaN(usedVal) ? 0 : usedVal, Number.isNaN(totalVal) ? 0 : totalVal);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async listPersonalDir(dirId: string, cookie: string): Promise<ShareFile[]> {
+    const token = this.tokenOf(cookie);
+    if (token.length === 0) {
+      throw new Error('请先登录迅雷网盘');
+    }
+    const deviceId: string = XunleiDeviceFingerprint.deviceId();
+    const filters = encodeURIComponent('{"phase":{"eq":"PHASE_TYPE_COMPLETE"},"trashed":{"eq":false}}');
+    const parentParam = dirId.length > 0 ? `&parent_id=${encodeURIComponent(dirId)}` : '';
+    const url = `${XunleiConstants.FILES_URL}?limit=100${parentParam}&filters=${filters}`;
+    const text = await this.panCall(url, token, deviceId, 'GET:/drive/v1/files', '', false);
+    const resp = JSON.parse(text) as XunleiFilesResp;
+    const files = resp.files ?? resp.data?.files;
+    return this.parseFiles(files);
+  }
+
+  async getPersonalDownloadUrl(fid: string, cookie: string): Promise<DownloadEntry> {
+    const token = this.tokenOf(cookie);
+    if (token.length === 0) {
+      throw new Error('请先登录迅雷网盘');
+    }
+    const deviceId: string = XunleiDeviceFingerprint.deviceId();
+    return await this.getFileDetail(fid, token, deviceId);
+  }
+
+  async createPersonalFolder(parentId: string, name: string, cookie: string): Promise<void> {
+    const token = this.tokenOf(cookie);
+    if (token.length === 0) {
+      throw new Error('请先登录迅雷网盘');
+    }
+    const deviceId: string = XunleiDeviceFingerprint.deviceId();
+    const safeName = name.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const body = `{"kind":"drive#folder","name":"${safeName}","parent_id":"${parentId}"}`;
+    await this.panCall(XunleiConstants.FILES_URL, token, deviceId, 'POST:/drive/v1/files', body, false);
+  }
+
+  async renamePersonalFile(fid: string, newName: string, cookie: string): Promise<void> {
+    const token = this.tokenOf(cookie);
+    if (token.length === 0) {
+      throw new Error('请先登录迅雷网盘');
+    }
+    const deviceId: string = XunleiDeviceFingerprint.deviceId();
+    const safeName = newName.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const body = `{"name":"${safeName}"}`;
+    await this.panCall(`${XunleiConstants.FILES_URL}/${encodeURIComponent(fid)}`, token, deviceId,
+      `PATCH:/drive/v1/files/${fid}`, body, false);
+  }
+
+  async deletePersonalFileById(fid: string, cookie: string): Promise<void> {
+    const token = this.tokenOf(cookie);
+    if (token.length === 0) {
+      throw new Error('请先登录迅雷网盘');
+    }
+    const deviceId: string = XunleiDeviceFingerprint.deviceId();
+    await this.batchDelete(fid, token, deviceId);
   }
 }
 

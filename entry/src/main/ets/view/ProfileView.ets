@@ -174,10 +174,15 @@ export struct ProfileView {
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
   }
 
-  /** 设置 / 调试日志 / 关于 */
+  /** 个人云盘 / 设置 / 调试日志 / 关于 */
   @Builder
   entryCard() {
     Column() {
+      this.entryRow($r('sys.symbol.folder_fill'), '#0EA5E9', AppTheme.brandTint(this.isDark),
+        '个人云盘', '浏览个人网盘文件、容量配额、新建/重命名/删除', () => {
+        router.pushUrl({ url: 'pages/CloudDrivePage' });
+      })
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 62 })
       this.entryRow($r('sys.symbol.gearshape_fill'), '#4C8BF5', AppTheme.brandTint(this.isDark),
         '设置', '外观、下载并发、分片大小、剪贴板', () => {
         router.pushUrl({ url: 'pages/SettingsPage' });

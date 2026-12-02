@@ -4,6 +4,7 @@
     "pages/DebugLogPage",
     "pages/SettingsPage",
     "pages/AboutPage",
-    "pages/AccountsPage"
+    "pages/AccountsPage",
+    "pages/CloudDrivePage"
   ]
 }
