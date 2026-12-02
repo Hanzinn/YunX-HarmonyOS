@@ -93,6 +93,10 @@ export class LoginProfiles {
         return LoginProfiles.build('https://www.ilanzou.com/', ['https://www.ilanzou.com'],
           DESKTOP_UA, [], '', '', '',
           '账号登录蓝奏云优享版；登录后会读取 Cookie。');
+      case SharePlatform.GITHUB:
+        return LoginProfiles.build('https://github.com/login', ['https://github.com'],
+          DESKTOP_UA, ['logged_in='], '', '', '',
+          '可选登录 GitHub 账号以提升访问稳定性；公开仓库可免登录直接解析。');
       default:
         return LoginProfiles.build('', [], DESKTOP_UA, [], '', '', '', '');
     }

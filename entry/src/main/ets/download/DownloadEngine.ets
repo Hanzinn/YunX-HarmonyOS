@@ -18,6 +18,8 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Log } from '../common/Log';
 import { DebugLog } from '../common/DebugLog';
+import { HlsDownloader } from './HlsDownloader';
+import { BackgroundKeepAlive } from './BackgroundKeepAlive';
 import { SettingsStore } from '../common/SettingsStore';
 import { DownloadEntry } from '../model/ShareModels';
 
@@ -131,8 +133,8 @@ const MAX_RETRY = 3;
 const FLUSH_INTERVAL_MS = 800;
 /** 服务器忽略 Range 的内部错误前缀，由 start() 捕获后回退单流下载 */
 const RANGE_UNSUPPORTED = 'RANGE_UNSUPPORTED:';
-/** HLS 流：本版本没有 HlsDownloader，明确报错而不是把播放列表当文件存下来 */
-const HLS_UNSUPPORTED = '这条链接是 HLS（.m3u8）媒体流，鸿蒙版暂未移植 HlsDownloader';
+/** 内部哨兵：probe() 发现 Content-Type 为 mpegurl 时转交 HlsDownloader */
+const HLS_DETECTED = 'HLS_DETECTED:';
 
 export class DownloadEngine {
   private static instance: DownloadEngine | null = null;
@@ -292,11 +294,17 @@ export class DownloadEngine {
     task.error = '';
     task.status = TaskStatus.DOWNLOADING;
     this.touch();
+    BackgroundKeepAlive.syncActiveCount(this.activeCount());
     Log.info(`[DL] 开始 ${task.name} total=${task.totalSize} range=${task.rangeSupported} ` +
       `dir=${SettingsStore.get().saveDir}`);
 
     try {
       await this.ensureDir();
+      // HLS (.m3u8) 媒体流走专用分段下载器（支持 AcFun 等）
+      if (HlsDownloader.isHlsUrl(task.url)) {
+        await this.runHls(task, rt);
+        return;
+      }
       // 设置页改了「分片大小」后，继续旧任务时按新尺寸重排：
       // 分片是按顺序完成的，已完成字节一定是一段连续前缀，直接回填即可，不会丢进度。
       const settings = SettingsStore.get();
@@ -327,7 +335,16 @@ export class DownloadEngine {
       // 已知大小的任务降级成单流。
       if (task.chunks.length === 0) {
         if (task.totalSize <= 0) {
-          await this.probe(task);
+          try {
+            await this.probe(task);
+          } catch (pe) {
+            const perr = pe as Error;
+            if (perr.message.indexOf(HLS_DETECTED) >= 0) {
+              await this.runHls(task, rt);
+              return;
+            }
+            throw new Error(perr.message);
+          }
         }
         this.plan(task);
         this.persist();
@@ -395,8 +412,56 @@ export class DownloadEngine {
       task.recalc();
       this.persist();
       this.touch();
+      BackgroundKeepAlive.syncActiveCount(this.activeCount());
       Log.info(`[DL] 结束 ${task.name} status=${task.status} downloaded=${task.downloaded}/${task.totalSize} ` +
         `error=${task.error.length > 0 ? task.error : '-'}`);
+    }
+  }
+
+  /** 正在下载的任务数量 */
+  private activeCount(): number {
+    let n = 0;
+    for (let i = 0; i < this.tasks.length; i++) {
+      if (this.tasks[i].status === TaskStatus.DOWNLOADING) {
+        n++;
+      }
+    }
+    return n;
+  }
+
+  /** HLS (.m3u8) 下载执行与进度同步 */
+  private async runHls(task: DownloadTask, rt: RuntimeState): Promise<void> {
+    if (task.savePath.toLowerCase().endsWith('.m3u8')) {
+      task.savePath = task.savePath.substring(0, task.savePath.length - 5) + '.ts';
+    }
+    const hdrs: Record<string, string> = {};
+    const keys = Object.keys(task.headers);
+    for (let i = 0; i < keys.length; i++) {
+      hdrs[keys[i]] = task.headers[keys[i]];
+    }
+    const bytes = await HlsDownloader.download(task.url, hdrs, task.savePath, {
+      onProgress: (bytesAdded: number, segIdx: number, totalSegs: number) => {
+        task.downloaded += bytesAdded;
+        if (totalSegs > 0 && segIdx > 0) {
+          task.totalSize = Math.max(task.downloaded, Math.round(task.downloaded / segIdx * totalSegs));
+        }
+        const now = Date.now();
+        if (now - rt.lastTickTime >= FLUSH_INTERVAL_MS) {
+          const dt = (now - rt.lastTickTime) / 1000;
+          rt.speed = dt > 0 ? Math.round((task.downloaded - rt.lastTickBytes) / dt) : 0;
+          rt.lastTickBytes = task.downloaded;
+          rt.lastTickTime = now;
+          this.touch();
+        }
+      },
+      isAborted: () => rt.aborted
+    });
+    if (rt.aborted) {
+      task.status = TaskStatus.PAUSED;
+    } else {
+      task.totalSize = bytes;
+      task.downloaded = bytes;
+      task.status = TaskStatus.DONE;
     }
   }
 
@@ -619,7 +684,7 @@ export class DownloadEngine {
       const hdr = HttpClientHeaders.of(res.header);
       const ctype = hdr.get('content-type');
       if (ctype.indexOf('mpegurl') >= 0 || task.url.indexOf('.m3u8') >= 0) {
-        throw new Error(HLS_UNSUPPORTED);
+        throw new Error(HLS_DETECTED);
       }
       const len = hdr.get('content-length');
       if (res.responseCode >= 200 && res.responseCode < 400 && len.length > 0) {
@@ -638,8 +703,8 @@ export class DownloadEngine {
         `ranges=${ranges.length > 0 ? ranges : '-'}`);
     } catch (e) {
       const err = e as Error;
-      if (err.message === HLS_UNSUPPORTED) {
-        throw new Error(HLS_UNSUPPORTED);
+      if (err.message === HLS_DETECTED) {
+        throw new Error(HLS_DETECTED);
       }
       const be = e as BusinessError;
       Log.warn(`探测失败，按顺序下载处理：${be.message}`);

@@ -7,6 +7,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { abilityAccessCtrl, common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
 import { Log } from '../common/Log';
+import { BookmarkItem, BookmarkStore } from '../common/BookmarkStore';
 import { SettingsStore } from '../common/SettingsStore';
 import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
@@ -18,6 +19,7 @@ import { VideoMedia, VideoResult } from '../platform/NetdiskApi';
 import { PlatformRegistry } from '../platform/PlatformRegistry';
 import { VideoRegistry } from '../platform/video/VideoRegistry';
 import { LoginSheet } from './LoginSheet';
+import { DouyinWebSheet } from './DouyinWebSheet';
 
 class DirRef {
   id: string = '';
@@ -55,6 +57,12 @@ export struct ResolveView {
   @State cardAppeared: boolean = false;
   /** 解析结果弹窗开关 */
   @State showFiles: boolean = false;
+  /** 书签与历史记录弹窗开关 */
+  @State showBookmarks: boolean = false;
+  @State bookmarks: BookmarkItem[] = [];
+  /** 抖音网页辅助解析弹窗 */
+  @State showDouyinWeb: boolean = false;
+  @State douyinWebUrl: string = '';
 
   aboutToAppear(): void {
     this.autoDetectClipboard();
@@ -90,14 +98,16 @@ export struct ResolveView {
     }
     .width('100%')
     .height('100%')
-    // 一个组件只能挂一个 bindSheet，两种弹窗靠 sheetBuilder 内部分流
-    .bindSheet(this.showFiles || this.showLogin, this.sheetBuilder(), {
+    // 一个组件只能挂一个 bindSheet，弹窗靠 sheetBuilder 内部分流
+    .bindSheet(this.showFiles || this.showLogin || this.showBookmarks || this.showDouyinWeb, this.sheetBuilder(), {
       height: SheetSize.LARGE,
       dragBar: true,
       backgroundColor: AppTheme.cardBg(this.isDark),
       onDisappear: () => {
         this.showFiles = false;
         this.showLogin = false;
+        this.showBookmarks = false;
+        this.showDouyinWeb = false;
       }
     })
   }
@@ -106,9 +116,30 @@ export struct ResolveView {
   sheetBuilder() {
     if (this.showLogin) {
       this.loginSheetBuilder()
+    } else if (this.showBookmarks) {
+      this.bookmarksSheet()
+    } else if (this.showDouyinWeb) {
+      this.douyinWebSheetBuilder()
     } else {
       this.filesSheet()
     }
+  }
+
+  @Builder
+  douyinWebSheetBuilder() {
+    DouyinWebSheet({
+      targetUrl: this.douyinWebUrl,
+      onResolved: (res: VideoResult) => {
+        this.video = res;
+        this.showDouyinWeb = false;
+        this.statusText = '';
+        BookmarkStore.get().record(this.douyinWebUrl, res.title, '抖音');
+        this.toast('抖音作品提取成功');
+      },
+      onClose: () => {
+        this.showDouyinWeb = false;
+      }
+    })
   }
 
   /** 弹窗关闭后的重新入口（不占卡片，一行就够） */
@@ -188,6 +219,24 @@ export struct ResolveView {
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
+
+        Row({ space: 6 }) {
+          SymbolGlyph($r('sys.symbol.clock_fill'))
+            .fontSize(15)
+            .fontColor([AppTheme.textPrimary(this.isDark)])
+          Text('历史')
+            .fontSize(Type.cap)
+            .fontWeight(Weight.medium)
+            .fontColor(AppTheme.textPrimary(this.isDark))
+        }
+        .padding({ left: 10, right: 12, top: 6, bottom: 6 })
+        .backgroundColor(AppTheme.cardBg(this.isDark))
+        .borderRadius(16)
+        .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+        .onClick(() => {
+          this.bookmarks = BookmarkStore.get().list();
+          this.showBookmarks = true;
+        })
 
         Row({ space: 6 }) {
           SymbolGlyph($r('sys.symbol.arrow_down_circle'))
@@ -378,6 +427,147 @@ export struct ResolveView {
     .padding(14)
     .backgroundColor(this.statusIsError ? AppTheme.errorBg(this.isDark) : AppTheme.cardBg(this.isDark))
     .borderRadius(10)
+  }
+
+  @Builder
+  bookmarksSheet() {
+    Column({ space: 0 }) {
+      Row({ space: 10 }) {
+        Text('解析历史与书签')
+          .fontSize(Type.head)
+          .fontWeight(Weight.strong)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .layoutWeight(1)
+        if (this.bookmarks.length > 0) {
+          Button('清理未收藏')
+            .fontSize(Type.cap)
+            .height(28)
+            .padding({ left: 10, right: 10 })
+            .backgroundColor(AppTheme.chipBg(this.isDark))
+            .fontColor(AppTheme.textSecondary(this.isDark))
+            .borderRadius(14)
+            .onClick(() => {
+              BookmarkStore.get().clearUnstarred();
+              this.bookmarks = BookmarkStore.get().list();
+            })
+        }
+        Button() {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(Type.body)
+            .fontColor([AppTheme.textSecondary(this.isDark)])
+        }
+        .width(30)
+        .height(30)
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .borderRadius(9)
+        .onClick(() => {
+          this.showBookmarks = false;
+        })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 14, bottom: 12 })
+
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
+
+      if (this.bookmarks.length === 0) {
+        Column({ space: 8 }) {
+          SymbolGlyph($r('sys.symbol.clock'))
+            .fontSize(36)
+            .fontColor([AppTheme.textSecondary(this.isDark)])
+          Text('暂无解析记录')
+            .fontSize(Type.sub)
+            .fontColor(AppTheme.textSecondary(this.isDark))
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else {
+        List({ space: 0 }) {
+          ForEach(this.bookmarks, (bm: BookmarkItem, idx: number) => {
+            ListItem() {
+              Column() {
+                Row({ space: 10 }) {
+                  Column({ space: 3 }) {
+                    Row({ space: 6 }) {
+                      if (bm.platformName.length > 0) {
+                        Text(bm.platformName)
+                          .fontSize(Type.cap)
+                          .fontWeight(Weight.medium)
+                          .fontColor($r('app.color.brand_primary'))
+                          .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                          .backgroundColor(AppTheme.brandTint(this.isDark))
+                          .borderRadius(6)
+                      }
+                      Text(bm.title)
+                        .fontSize(Type.body)
+                        .fontWeight(Weight.medium)
+                        .fontColor(AppTheme.textPrimary(this.isDark))
+                        .layoutWeight(1)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                    .width('100%')
+
+                    Text(bm.url)
+                      .fontSize(Type.cap)
+                      .fontColor(AppTheme.textSecondary(this.isDark))
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+                  .onClick(() => {
+                    this.input = bm.url;
+                    this.detect(bm.url);
+                    this.showBookmarks = false;
+                    this.doParse();
+                  })
+
+                  Button() {
+                    SymbolGlyph(bm.starred ? $r('sys.symbol.star_fill') : $r('sys.symbol.star'))
+                      .fontSize(Type.body)
+                      .fontColor([bm.starred ? $r('app.color.warning') : AppTheme.textSecondary(this.isDark)])
+                  }
+                  .width(30)
+                  .height(30)
+                  .backgroundColor(AppTheme.chipBg(this.isDark))
+                  .borderRadius(8)
+                  .onClick(() => {
+                    BookmarkStore.get().toggleStar(bm.id);
+                    this.bookmarks = BookmarkStore.get().list();
+                  })
+
+                  Button() {
+                    SymbolGlyph($r('sys.symbol.trash'))
+                      .fontSize(Type.sub)
+                      .fontColor([$r('app.color.danger')])
+                  }
+                  .width(30)
+                  .height(30)
+                  .backgroundColor(AppTheme.dangerBg(this.isDark))
+                  .borderRadius(8)
+                  .onClick(() => {
+                    BookmarkStore.get().remove(bm.id);
+                    this.bookmarks = BookmarkStore.get().list();
+                  })
+                }
+                .width('100%')
+                .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+
+                if (idx < this.bookmarks.length - 1) {
+                  Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
+                }
+              }
+            }
+          }, (bm: BookmarkItem) => `${bm.id}_${bm.starred}`)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+      }
+    }
+    .width('100%')
+    .height('100%')
   }
 
   /** 解析结果弹窗：网盘名与文件夹标题分两行，不再挤在一起 */
@@ -873,12 +1063,22 @@ export struct ResolveView {
         this.statusIsError = true;
       } else {
         this.statusText = '';
+        BookmarkStore.get().record(videoUrl.length > 0 ? videoUrl : this.input, result.title, '视频/图集');
       }
     } catch (e) {
       const err = e as Error;
       Log.err('解析失败', err);
-      this.statusText = err.message;
-      this.statusIsError = true;
+      const targetUrl = ShareLinkParser.extractUrl(this.input);
+      if ((targetUrl.indexOf('douyin.com') >= 0 || targetUrl.indexOf('iesdouyin.com') >= 0) &&
+        err.message.indexOf('_ROUTER_DATA') >= 0) {
+        this.douyinWebUrl = targetUrl;
+        this.showDouyinWeb = true;
+        this.statusText = '纯 HTTP 受限，已切换网页辅助解析';
+        this.statusIsError = false;
+      } else {
+        this.statusText = err.message;
+        this.statusIsError = true;
+      }
     } finally {
       this.busy = false;
     }
@@ -903,6 +1103,11 @@ export struct ResolveView {
         this.statusIsError = true;
       } else {
         this.statusText = '';
+        BookmarkStore.get().record(
+          share.shareUrl.length > 0 ? share.shareUrl : this.input,
+          detail.title.length > 0 ? detail.title : platformDisplayName(share.platform),
+          platformDisplayName(share.platform)
+        );
         // 解析成功直接弹窗展示文件，不再往页面里插卡片
         this.showFiles = true;
       }

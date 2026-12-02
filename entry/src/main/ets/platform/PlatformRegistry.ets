@@ -19,6 +19,7 @@ import { C139Api } from './C139ApiImpl';
 import { GuangYaApi } from './GuangYaApiImpl';
 import { LanzouApi } from './LanzouApiImpl';
 import { ILanzouApi } from './ILanzouApiImpl';
+import { GitHubApi } from './GitHubApiImpl';
 
 export class PlatformRegistry {
   /** 取平台实现；未移植的平台返回 null，由 UI 给出「暂未支持」提示 */
@@ -44,6 +45,8 @@ export class PlatformRegistry {
         return new LanzouApi();
       case SharePlatform.ILANZOU:
         return new ILanzouApi();
+      case SharePlatform.GITHUB:
+        return new GitHubApi();
       default:
         return null;
     }
@@ -61,7 +64,8 @@ export class PlatformRegistry {
       SharePlatform.PAN115,
       SharePlatform.GUANGYA,
       SharePlatform.ILANZOU,
-      SharePlatform.LANZOU
+      SharePlatform.LANZOU,
+      SharePlatform.GITHUB
     ];
   }
 

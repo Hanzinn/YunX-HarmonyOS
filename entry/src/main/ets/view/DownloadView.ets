@@ -11,6 +11,8 @@
 
 import { promptAction } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
+import { picker, fileIo as fs } from '@kit.CoreFileKit';
+import { common } from '@kit.AbilityKit';
 import { DownloadEngine, DownloadTask, TaskStatus } from '../download/DownloadEngine';
 import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
@@ -32,6 +34,8 @@ export struct DownloadView {
   @State appeared: boolean = false;
   /** 筛选页签：0 全部 / 1 进行中 / 2 已完成 / 3 失败 */
   @State filterIndex: number = 0;
+  @State showPreview: boolean = false;
+  @State previewTaskItem: DownloadTask | null = null;
 
   aboutToAppear(): void {
     DownloadEngine.get().load();
@@ -135,6 +139,14 @@ export struct DownloadView {
     }
     .width('100%')
     .height('100%')
+    .bindSheet(this.showPreview, this.previewSheet(), {
+      height: SheetSize.LARGE,
+      dragBar: true,
+      backgroundColor: AppTheme.cardBg(this.isDark),
+      onDisappear: () => {
+        this.showPreview = false;
+      }
+    })
   }
 
   private filteredTasks(): DownloadTask[] {
@@ -389,6 +401,19 @@ export struct DownloadView {
           }, false, true)
         }
 
+        // 已完成：支持预览（图片/视频）与导出到公共下载目录
+        if (task.status === TaskStatus.DONE) {
+          if (this.isPreviewable(task.name)) {
+            this.iconAction($r('sys.symbol.play_circle'), '预览', () => {
+              this.previewTaskItem = task;
+              this.showPreview = true;
+            }, false, true)
+          }
+          this.iconAction($r('sys.symbol.folder_fill'), '导出', () => {
+            this.exportToPublic(task);
+          })
+        }
+
         // 复制直链（浏览器下载）
         this.iconAction($r('sys.symbol.link'), '复制直链', () => {
           this.copyLink(task);
@@ -559,5 +584,102 @@ export struct DownloadView {
 
   private bottomPad(): number {
     return contentBottomPad(this.navBarH);
+  }
+
+  private isImageFile(name: string): boolean {
+    const dot = name.lastIndexOf('.');
+    const ext = dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';
+    return 'jpg|jpeg|png|gif|webp|bmp|heic'.indexOf(ext) >= 0 && ext.length > 0;
+  }
+
+  private isVideoFile(name: string): boolean {
+    const dot = name.lastIndexOf('.');
+    const ext = dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';
+    return 'mp4|mkv|mov|webm|ts|m4v'.indexOf(ext) >= 0 && ext.length > 0;
+  }
+
+  private isPreviewable(name: string): boolean {
+    return this.isImageFile(name) || this.isVideoFile(name);
+  }
+
+  @Builder
+  previewSheet() {
+    Column({ space: 12 }) {
+      Row({ space: 10 }) {
+        Text(this.previewTaskItem === null ? '媒体预览' : this.previewTaskItem.name)
+          .fontSize(Type.head)
+          .fontWeight(Weight.strong)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Button() {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(Type.body)
+            .fontColor([AppTheme.textSecondary(this.isDark)])
+        }
+        .width(30)
+        .height(30)
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .borderRadius(9)
+        .onClick(() => {
+          this.showPreview = false;
+        })
+      }
+      .width('100%')
+
+      if (this.previewTaskItem !== null) {
+        if (this.isImageFile(this.previewTaskItem.name)) {
+          Image(`file://${this.previewTaskItem.savePath}`)
+            .width('100%')
+            .layoutWeight(1)
+            .objectFit(ImageFit.Contain)
+            .borderRadius(12)
+            .backgroundColor(AppTheme.inputBg(this.isDark))
+        } else if (this.isVideoFile(this.previewTaskItem.name)) {
+          Video({ src: `file://${this.previewTaskItem.savePath}` })
+            .width('100%')
+            .layoutWeight(1)
+            .autoPlay(true)
+            .controls(true)
+            .objectFit(ImageFit.Contain)
+            .borderRadius(12)
+        }
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: 16, right: 16, top: 14, bottom: 24 })
+  }
+
+  /** 导出已下载文件到系统公共目录（用户自选保存位置） */
+  private async exportToPublic(task: DownloadTask): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const options = new picker.DocumentSaveOptions();
+      options.newFileNames = [task.name];
+      const documentPicker = new picker.DocumentViewPicker(ctx);
+      const uris: string[] = await documentPicker.save(options);
+      if (uris.length === 0) {
+        return;
+      }
+      const src = fs.openSync(task.savePath, fs.OpenMode.READ_ONLY);
+      const dst = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+      try {
+        const buf = new ArrayBuffer(256 * 1024);
+        let readLen = fs.readSync(src.fd, buf);
+        while (readLen > 0) {
+          fs.writeSync(dst.fd, buf, { length: readLen });
+          readLen = fs.readSync(src.fd, buf);
+        }
+      } finally {
+        fs.closeSync(src);
+        fs.closeSync(dst);
+      }
+      promptAction.showToast({ message: `已导出：${task.name}` });
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: `导出失败：${err.message}` });
+    }
   }
 }

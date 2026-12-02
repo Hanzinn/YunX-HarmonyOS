@@ -33,9 +33,10 @@ export class ParsedShare {
     this.shareUrl = shareUrl;
   }
 
-  /** 交给平台实现的 id：蓝奏云系列用完整链接，其余平台用短码 */
+  /** 交给平台实现的 id：蓝奏云系列与 GitHub 用完整链接，其余平台用短码 */
   effectiveShareId(): string {
-    if (this.platform === SharePlatform.LANZOU || this.platform === SharePlatform.ILANZOU) {
+    if (this.platform === SharePlatform.LANZOU || this.platform === SharePlatform.ILANZOU ||
+      this.platform === SharePlatform.GITHUB) {
       return this.shareUrl.length > 0 ? this.shareUrl : this.shareId;
     }
     return this.shareId;

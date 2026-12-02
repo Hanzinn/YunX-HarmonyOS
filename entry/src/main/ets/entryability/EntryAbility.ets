@@ -5,6 +5,7 @@ import { Log } from '../common/Log';
 import { SettingsStore } from '../common/SettingsStore';
 import { HttpClient } from '../network/HttpClient';
 import { DownloadEngine } from '../download/DownloadEngine';
+import { BackgroundKeepAlive } from '../download/BackgroundKeepAlive';
 import { applyAvoidAreas, applySystemBars, measureAvoidAreas, resolveThemeDark, setDarkMode } from '../common/SystemBar';
 
 export default class EntryAbility extends UIAbility {
@@ -16,6 +17,7 @@ export default class EntryAbility extends UIAbility {
     Log.init(this.context);
     // 设置与下载任务表只依赖应用私有沙箱，启动时一次性装载
     SettingsStore.get().init(this.context);
+    BackgroundKeepAlive.init(this.context);
     HttpClient.setProxy(SettingsStore.get().proxyHost, SettingsStore.get().proxyPort);
     DownloadEngine.get().load();
     Log.info('EntryAbility onCreate');

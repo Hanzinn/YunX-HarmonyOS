@@ -99,6 +99,9 @@ export class ShareLinkParser {
     if (m !== null) {
       return new ParsedShare(m[1], ShareLinkParser.lanzouPwdOf(url, input), SharePlatform.LANZOU, url);
     }
+    if (/^(?:https?:\/\/)?(?:raw\.githubusercontent\.com|github\.com)\/[A-Za-z0-9_.-]+/i.test(url)) {
+      return new ParsedShare(url, '', SharePlatform.GITHUB, url);
+    }
     return null;
   }
 

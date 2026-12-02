@@ -17,6 +17,7 @@ import { promptAction, router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { SettingsStore } from '../common/SettingsStore';
 import { AppTheme, applyThemeMode } from '../common/SystemBar';
+import { HttpClient } from '../network/HttpClient';
 import { Type, Weight } from '../common/Type';
 
 @Entry
@@ -29,6 +30,8 @@ struct SettingsPage {
   @State saveDir: string = '';
   @State clipboardDetect: boolean = true;
   @State themeMode: string = 'system';
+  @State proxyHost: string = '';
+  @State proxyPortText: string = '';
 
   aboutToAppear(): void {
     const s = SettingsStore.get();
@@ -37,6 +40,8 @@ struct SettingsPage {
     this.saveDir = s.saveDir;
     this.clipboardDetect = s.clipboardDetect;
     this.themeMode = s.themeMode;
+    this.proxyHost = s.proxyHost;
+    this.proxyPortText = s.proxyPort > 0 ? `${s.proxyPort}` : '';
   }
 
   build() {
@@ -237,39 +242,106 @@ struct SettingsPage {
 
   @Builder
   generalSection() {
-    Text('通用')
+    Text('通用与网络')
       .fontSize(Type.sub)
       .fontWeight(Weight.medium)
       .fontColor(AppTheme.textSecondary(this.isDark))
       .width('100%')
       .padding({ left: 4, bottom: 8 })
 
-    Row({ space: 8 }) {
-      Column({ space: 2 }) {
-        Text('剪贴板自动检测')
-          .fontSize(Type.body)
-          .fontColor(AppTheme.textPrimary(this.isDark))
-        Text('复制分享链接后回到应用自动识别')
-          .fontSize(Type.cap)
-          .fontColor(AppTheme.textSecondary(this.isDark))
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1)
+    Column() {
+      Row({ space: 8 }) {
+        Column({ space: 2 }) {
+          Text('剪贴板自动检测')
+            .fontSize(Type.body)
+            .fontColor(AppTheme.textPrimary(this.isDark))
+          Text('复制分享链接后回到应用自动识别')
+            .fontSize(Type.cap)
+            .fontColor(AppTheme.textSecondary(this.isDark))
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
 
-      Toggle({ type: ToggleType.Switch, isOn: this.clipboardDetect })
-        .onChange((isOn: boolean) => {
-          this.clipboardDetect = isOn;
-          const s = SettingsStore.get();
-          s.clipboardDetect = isOn;
-          s.save();
-        })
+        Toggle({ type: ToggleType.Switch, isOn: this.clipboardDetect })
+          .onChange((isOn: boolean) => {
+            this.clipboardDetect = isOn;
+            const s = SettingsStore.get();
+            s.clipboardDetect = isOn;
+            s.save();
+          })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
+
+      Column({ space: 8 }) {
+        Row() {
+          Text('HTTP 代理（留空直连）')
+            .fontSize(Type.body)
+            .fontColor(AppTheme.textPrimary(this.isDark))
+            .layoutWeight(1)
+          Button('应用')
+            .fontSize(Type.cap)
+            .height(28)
+            .padding({ left: 12, right: 12 })
+            .backgroundColor(AppTheme.brandTint(this.isDark))
+            .fontColor($r('app.color.brand_primary'))
+            .borderRadius(14)
+            .onClick(() => {
+              const host = this.proxyHost.trim();
+              const port = Number.parseInt(this.proxyPortText.trim(), 10);
+              const validPort = !Number.isNaN(port) && port >= 1 && port <= 65535 ? port : 0;
+              const s = SettingsStore.get();
+              s.proxyHost = host;
+              s.proxyPort = host.length > 0 ? validPort : 0;
+              s.save();
+              HttpClient.setProxy(s.proxyHost, s.proxyPort);
+              promptAction.showToast({
+                message: s.proxyHost.length > 0 && s.proxyPort > 0
+                  ? `代理已设为 ${s.proxyHost}:${s.proxyPort}` : '已恢复直连'
+              });
+            })
+        }
+        .width('100%')
+
+        Row({ space: 8 }) {
+          TextInput({ text: this.proxyHost, placeholder: '主机地址，如 127.0.0.1' })
+            .height(38)
+            .layoutWeight(1)
+            .backgroundColor(AppTheme.inputBg(this.isDark))
+            .borderRadius(10)
+            .fontSize(Type.sub)
+            .fontColor(AppTheme.textPrimary(this.isDark))
+            .placeholderColor(AppTheme.textSecondary(this.isDark))
+            .onChange((v: string) => {
+              this.proxyHost = v;
+            })
+
+          TextInput({ text: this.proxyPortText, placeholder: '端口' })
+            .height(38)
+            .width(84)
+            .type(InputType.Number)
+            .backgroundColor(AppTheme.inputBg(this.isDark))
+            .borderRadius(10)
+            .fontSize(Type.sub)
+            .fontColor(AppTheme.textPrimary(this.isDark))
+            .placeholderColor(AppTheme.textSecondary(this.isDark))
+            .onChange((v: string) => {
+              this.proxyPortText = v;
+            })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12, bottom: 14 })
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .backgroundColor(AppTheme.cardBg(this.isDark))
     .borderRadius(16)
     .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
     .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
+    .clip(true)
   }
 
   private shortDir(): string {
