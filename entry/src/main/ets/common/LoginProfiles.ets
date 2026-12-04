@@ -131,8 +131,9 @@ export class LoginProfiles {
           DESKTOP_UA, [], '', '', '',
           '使用 QQ / 微信登录腾讯微云，用于取分享直链。');
       case SharePlatform.WOPAN:
-        return LoginProfiles.build('https://pan.wo.cn/', ['https://pan.wo.cn', 'https://panservice.mail.wo.cn'],
-          DESKTOP_UA, ['accessToken'], LoginProfiles.localStorageScanScript('accessToken'), '', '',
+        return LoginProfiles.build('https://pan.wo.cn/',
+          ['https://pan.wo.cn', 'https://panservice.mail.wo.cn', 'https://wo.cn', 'https://mail.wo.cn'],
+          DESKTOP_UA, [], LoginProfiles.wopanScript(), '', '',
           '登录联通云盘（沃盘）账号。');
       case SharePlatform.PIKPAK:
         return LoginProfiles.build('https://mypikpak.com/drive/', ['https://mypikpak.com'],
@@ -176,6 +177,22 @@ export class LoginProfiles {
       `if(!tok){return '';}` +
       `return tok+'|x|'+dev+'|x|'+cap;` +
       `}catch(e){return '';}})()`;
+  }
+
+  /** 联通云盘登录态扫描：兼容 localStorage / sessionStorage 多种令牌键名 */
+  static wopanScript(): string {
+    return `(function(){try{` +
+      `var storages=[window.localStorage,window.sessionStorage];` +
+      `var exact=['accessToken','access_token','wo_token','userToken','Authorization','token','userInfo'];` +
+      `for(var s=0;s<storages.length;s++){var st=storages[s];if(!st)continue;` +
+      `for(var e=0;e<exact.length;e++){var ev=st.getItem(exact[e]);` +
+      `if(ev&&String(ev).length>16&&String(ev)!=='null'&&String(ev)!=='undefined'){` +
+      `return 'accessToken='+String(ev);}}` +
+      `for(var i=0;i<st.length;i++){var k=st.key(i);if(!k)continue;` +
+      `var v=st.getItem(k)||'';` +
+      `if(v.length>20&&(v.indexOf('accessToken')>=0||v.indexOf('access_token')>=0||v.indexOf('userToken')>=0||v.indexOf('refreshToken')>=0)){` +
+      `return 'accessToken='+v;}}}` +
+      `return '';}catch(e){return '';}})()`;
   }
 
   /** 生成取 localStorage 的脚本：返回字符串（取不到返回空串） */

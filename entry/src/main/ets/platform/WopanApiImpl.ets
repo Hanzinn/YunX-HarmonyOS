@@ -56,7 +56,9 @@ export class WopanApi implements NetdiskApi {
     if (c.length < 20) {
       return false;
     }
-    return c.indexOf('accessToken') >= 0 || c.indexOf('wo_token=') >= 0 ||
+    return c.indexOf('accessToken') >= 0 || c.indexOf('access_token') >= 0 ||
+      c.indexOf('userToken') >= 0 || c.indexOf('wo_token=') >= 0 ||
+      c.indexOf('token=') >= 0 || c.indexOf('uid=') >= 0 ||
       c.indexOf('userInfo') >= 0 || c.indexOf('refreshToken') >= 0;
   }
 
