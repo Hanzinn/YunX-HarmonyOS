@@ -15,7 +15,12 @@
 
 import { SharePlatform } from '../model/Platform';
 
-/** 通用桌面 UA：登录页都是 PC 页，移动 UA 会被引导到「下载 App」页 */
+/** 通用移动 UA：适配手机屏幕，避免 PC 登录页缩放过小找不到输入框 */
+const MOBILE_UA: string =
+  'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) ' +
+    'Chrome/130.0.0.0 Mobile Safari/537.36';
+
+/** 通用桌面 UA：仅少数强依赖桌面版写 localStorage 的平台使用 */
 const DESKTOP_UA: string =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ' +
     'Chrome/130.0.0.0 Safari/537.36';
@@ -58,19 +63,19 @@ export class LoginProfiles {
           '用夸克账号扫码或手机号登录；登录成功后会自动读取登录态。');
       case SharePlatform.UC:
         return LoginProfiles.build('https://drive.uc.cn/', ['https://drive.uc.cn', 'https://fast.uc.cn'],
-          DESKTOP_UA, ['__puus='], '', '', '',
+          MOBILE_UA, ['__puus='], '', '', '',
           '用 UC 账号登录；登录成功后会自动读取登录态。');
       case SharePlatform.BAIDU:
         return LoginProfiles.build('https://pan.baidu.com/', ['https://pan.baidu.com', 'https://passport.baidu.com'],
-          DESKTOP_UA, ['BDUSS='], '', '', '',
+          MOBILE_UA, ['BDUSS='], '', '', '',
           '扫码或账号登录百度网盘；需要 BDUSS 登录态。');
       case SharePlatform.PAN123:
         return LoginProfiles.build('https://www.123pan.com/', ['https://www.123pan.com', 'https://www.123865.com'],
-          DESKTOP_UA, [], LoginProfiles.localStorageScript('authorToken'), '', 'authorToken=',
+          MOBILE_UA, [], LoginProfiles.localStorageScript('authorToken'), '', 'authorToken=',
           '123 云盘的登录令牌存在网页 localStorage（authorToken），不走 Cookie，因此必须等页面完全加载后再点保存。');
       case SharePlatform.PAN115:
         return LoginProfiles.build('https://115.com/', ['https://115.com', 'https://webapi.115.com'],
-          DESKTOP_UA, ['UID=', 'CID='], '', '', '',
+          MOBILE_UA, ['UID=', 'CID='], '', '', '',
           '扫码或账号登录 115；需要 UID + CID 登录态。');
       case SharePlatform.XUNLEI:
         // 迅雷要额外带「网页 deviceId + 网页 captcha」，否则 pan 接口回 captcha_invalid
@@ -85,55 +90,56 @@ export class LoginProfiles {
         // 声明成必需会让「明明抓到了 1724 字符登录态」被判成未登录，
         // 所以这里交给 C139ApiImpl.checkLogin() 按实际字段判定。
         return LoginProfiles.build('https://yun.139.com/m/#/login',
-          ['https://mail.10086.cn', 'https://yun.139.com'], DESKTOP_UA, [],
+          ['https://mail.10086.cn', 'https://yun.139.com'], MOBILE_UA, [],
           '', '', '',
           '用移动账号登录和彩云；令牌分散在 mail.10086.cn 与 yun.139.com 两个域，会合并抓取。');
       case SharePlatform.GUANGYA:
         return LoginProfiles.build('https://www.guangyapan.com/', ['https://www.guangyapan.com'],
-          DESKTOP_UA, [], '', '', '',
+          MOBILE_UA, [], '', '', '',
           '光鸭网盘的登录态是 access token，请在网页登录后手动复制到设置页（暂未做自动抓取）。');
       case SharePlatform.LANZOU:
         return LoginProfiles.build('https://pc.woozooo.com/mydisk.php', ['https://pc.woozooo.com'],
-          DESKTOP_UA, [], '', '', '',
+          MOBILE_UA, [], '', '', '',
           '账号登录蓝奏云；登录后会读取 Cookie。');
       case SharePlatform.ILANZOU:
         return LoginProfiles.build('https://www.ilanzou.com/', ['https://www.ilanzou.com'],
-          DESKTOP_UA, [], '', '', '',
+          MOBILE_UA, [], '', '', '',
           '账号登录蓝奏云优享版；登录后会读取 Cookie。');
       case SharePlatform.GITHUB:
         return LoginProfiles.build('https://github.com/login', ['https://github.com'],
-          DESKTOP_UA, ['logged_in='], '', '', '',
+          MOBILE_UA, ['logged_in=yes'], '', '', '',
           '可选登录 GitHub 账号以提升访问稳定性；公开仓库可免登录直接解析。');
       case SharePlatform.ALIYUN:
         return LoginProfiles.build('https://www.alipan.com/drive', ['https://www.alipan.com'],
-          DESKTOP_UA, [], LoginProfiles.localStorageScript('token'), '', '',
+          MOBILE_UA, ['access_token'], LoginProfiles.localStorageScript('token'), '', '',
           '登录阿里云盘后读取本地令牌（token），用于取分享直链。');
       case SharePlatform.TIANYI:
         return LoginProfiles.build('https://cloud.189.cn/web/login', ['https://cloud.189.cn'],
-          DESKTOP_UA, ['COOKIE_LOGIN_USER='], '', '', '',
+          MOBILE_UA, ['COOKIE_LOGIN_USER='], '', '', '',
           '登录天翼云盘；登录后会自动读取 COOKIE_LOGIN_USER 登录态。');
       case SharePlatform.CTFILE:
         return LoginProfiles.build('https://www.ctfile.com/p/login', ['https://www.ctfile.com'],
-          DESKTOP_UA, [], '', '', '',
+          MOBILE_UA, [], '', '', '',
           '可选登录城通网盘账号；多数公开分享可免登录直接解析。');
       case SharePlatform.FEIJIPAN:
         return LoginProfiles.build('https://www.feijipan.com/', ['https://www.feijipan.com'],
-          DESKTOP_UA, [], '', '', '',
+          MOBILE_UA, [], '', '', '',
           '小飞机网盘公开分享可免登录直接解析。');
       case SharePlatform.WEIYUN:
-        return LoginProfiles.build('https://www.weiyun.com/', ['https://www.weiyun.com'],
-          DESKTOP_UA, ['p_skey='], '', '', '',
+        return LoginProfiles.build('https://www.weiyun.com/',
+          ['https://www.weiyun.com', 'https://weiyun.com', 'https://user.weiyun.com', 'https://share.weiyun.com'],
+          MOBILE_UA, [], '', '', '',
           '使用 QQ / 微信登录腾讯微云，用于取分享直链。');
       case SharePlatform.WOPAN:
-        return LoginProfiles.build('https://pan.wo.cn/', ['https://pan.wo.cn'],
-          DESKTOP_UA, [], '', '', '',
+        return LoginProfiles.build('https://pan.wo.cn/', ['https://pan.wo.cn', 'https://panservice.mail.wo.cn'],
+          MOBILE_UA, [], LoginProfiles.localStorageScanScript('accessToken'), '', '',
           '登录联通云盘（沃盘）账号。');
       case SharePlatform.PIKPAK:
         return LoginProfiles.build('https://mypikpak.com/drive/', ['https://mypikpak.com'],
-          DESKTOP_UA, [], '', '', '',
+          MOBILE_UA, [], '', '', '',
           '登录 PikPak 账号后可转存并获取分享直链。');
       default:
-        return LoginProfiles.build('', [], DESKTOP_UA, [], '', '', '', '');
+        return LoginProfiles.build('', [], MOBILE_UA, [], '', '', '', '');
     }
   }
 

@@ -80,7 +80,7 @@ export class GitHubApi implements NetdiskApi {
         return false;
       }
     }
-    return true;
+    return cookie.indexOf('logged_in=yes') >= 0 || cookie.indexOf('user_session=') >= 0;
   }
 
   async resolveShare(shareId: string, pwd: string, cookie: string): Promise<ShareDetail> {

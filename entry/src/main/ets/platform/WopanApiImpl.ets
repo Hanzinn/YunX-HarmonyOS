@@ -52,7 +52,13 @@ export class WopanApi implements NetdiskApi {
   }
 
   async checkLogin(cookie: string): Promise<boolean> {
-    return cookie.trim().length > 10;
+    const c = cookie.trim();
+    if (c.length < 16) {
+      return false;
+    }
+    return c.indexOf('accessToken') >= 0 || c.indexOf('wo_token=') >= 0 ||
+      c.indexOf('SESSION=') >= 0 || c.indexOf('JSESSIONID=') >= 0 ||
+      c.indexOf('uid=') >= 0 || (c.startsWith('{') && c.indexOf('token') >= 0);
   }
 
   async resolveShare(shareId: string, pwd: string, cookie: string): Promise<ShareDetail> {

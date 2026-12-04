@@ -136,14 +136,74 @@ export struct ProfileView {
 
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16, right: 16 })
 
-      // 第二层：网盘 + 视频平台合并同一行（名称 + 进度条 + x/x）
+      // 第二层：网盘 + 视频平台合并同一行（直接内联避免 @Builder 按值传参不刷新）
       Row({ space: 12 }) {
-        this.compactStat('网盘', this.netdiskCount, PlatformRegistry.allPlatforms().length)
+        Row({ space: 8 }) {
+          Text('网盘')
+            .fontSize(Type.cap)
+            .fontColor(AppTheme.textSecondary(this.isDark))
+
+          Stack({ alignContent: Alignment.Start }) {
+            Row()
+              .width('100%')
+              .height(8)
+              .backgroundColor(AppTheme.divider(this.isDark))
+              .borderRadius(4)
+            if (this.netdiskCount > 0) {
+              Row()
+                .width(`${Math.max(18, Math.round(this.netdiskCount / Math.max(1, PlatformRegistry.allPlatforms().length) * 100))}%`)
+                .height(8)
+                .backgroundColor($r('app.color.brand_primary'))
+                .borderRadius(4)
+            }
+          }
+          .width(36)
+          .height(8)
+          .borderRadius(4)
+          .clip(true)
+
+          Text(`${this.netdiskCount}/${PlatformRegistry.allPlatforms().length}`)
+            .fontSize(Type.cap)
+            .fontWeight(Weight.medium)
+            .fontColor(this.netdiskCount > 0 ? $r('app.color.success') : AppTheme.textPrimary(this.isDark))
+        }
+        .layoutWeight(1)
+
         Divider()
           .vertical(true)
           .height(14)
           .color(AppTheme.divider(this.isDark))
-        this.compactStat('视频', this.videoCount, this.videoPlatforms().length)
+
+        Row({ space: 8 }) {
+          Text('视频')
+            .fontSize(Type.cap)
+            .fontColor(AppTheme.textSecondary(this.isDark))
+
+          Stack({ alignContent: Alignment.Start }) {
+            Row()
+              .width('100%')
+              .height(8)
+              .backgroundColor(AppTheme.divider(this.isDark))
+              .borderRadius(4)
+            if (this.videoCount > 0) {
+              Row()
+                .width(`${Math.max(18, Math.round(this.videoCount / Math.max(1, this.videoPlatforms().length) * 100))}%`)
+                .height(8)
+                .backgroundColor($r('app.color.brand_primary'))
+                .borderRadius(4)
+            }
+          }
+          .width(36)
+          .height(8)
+          .borderRadius(4)
+          .clip(true)
+
+          Text(`${this.videoCount}/${this.videoPlatforms().length}`)
+            .fontSize(Type.cap)
+            .fontWeight(Weight.medium)
+            .fontColor(this.videoCount > 0 ? $r('app.color.success') : AppTheme.textPrimary(this.isDark))
+        }
+        .layoutWeight(1)
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 10, bottom: 10 })
@@ -154,37 +214,6 @@ export struct ProfileView {
     .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
     .shadow({ radius: 14, color: AppTheme.cardShadow(this.isDark), offsetY: 3 })
     .clip(true)
-  }
-
-  /** 紧凑统计项：名称 + 进度条 + x/x */
-  @Builder
-  compactStat(label: string, done: number, total: number) {
-    Row({ space: 8 }) {
-      Text(label)
-        .fontSize(Type.cap)
-        .fontColor(AppTheme.textSecondary(this.isDark))
-
-      Stack({ alignContent: Alignment.Start }) {
-        Row()
-          .width('100%')
-          .height(6)
-          .backgroundColor(AppTheme.divider(this.isDark))
-          .borderRadius(3)
-        Row()
-          .width(total > 0 ? `${Math.round(done / total * 100)}%` : '0%')
-          .height(6)
-          .backgroundColor($r('app.color.brand_primary'))
-          .borderRadius(3)
-      }
-      .width(36)
-      .height(6)
-
-      Text(`${done}/${total}`)
-        .fontSize(Type.cap)
-        .fontWeight(Weight.medium)
-        .fontColor(done > 0 ? $r('app.color.success') : AppTheme.textPrimary(this.isDark))
-    }
-    .layoutWeight(1)
   }
 
   /** 个人云盘 / 设置 / 调试日志 / 关于 */

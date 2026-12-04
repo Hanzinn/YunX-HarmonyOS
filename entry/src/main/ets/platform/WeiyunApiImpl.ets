@@ -76,7 +76,9 @@ export class WeiyunApi implements NetdiskApi {
   }
 
   async checkLogin(cookie: string): Promise<boolean> {
-    return cookie.indexOf('p_skey=') >= 0 || cookie.indexOf('weiyun_') >= 0 || cookie.trim().length > 20;
+    return cookie.indexOf('p_skey=') >= 0 || cookie.indexOf('skey=') >= 0 ||
+      cookie.indexOf('wy_uin=') >= 0 || cookie.indexOf('wx_openid=') >= 0 ||
+      cookie.indexOf('openid=') >= 0 || cookie.indexOf('weiyun_') >= 0;
   }
 
   async resolveShare(shareId: string, pwd: string, cookie: string): Promise<ShareDetail> {

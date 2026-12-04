@@ -56,9 +56,24 @@ export struct LoginSheet {
   @State forceCredential: string = '';
   private controller: webview.WebviewController = new webview.WebviewController();
   private profile: LoginProfile = new LoginProfile();
+  private autoTimer: number = -1;
 
   aboutToAppear(): void {
     this.profile = LoginProfiles.of(this.platform);
+    if (this.profile.url.length > 0) {
+      this.autoTimer = setInterval(() => {
+        if (!this.busy && !this.canForceSave) {
+          this.probe(true);
+        }
+      }, 2500);
+    }
+  }
+
+  aboutToDisappear(): void {
+    if (this.autoTimer >= 0) {
+      clearInterval(this.autoTimer);
+      this.autoTimer = -1;
+    }
   }
 
   build() {
@@ -77,7 +92,7 @@ export struct LoginSheet {
             .imageAccess(true)
             .onlineImageAccess(true)
             .mixedMode(MixedMode.All)
-            .zoomAccess(false)
+            .zoomAccess(true)
             .onControllerAttached(() => {
               // userAgent() 属性自 API 10 起废弃，官方要求走 controller.setCustomUserAgent
               try {
@@ -89,15 +104,22 @@ export struct LoginSheet {
             })
             .onPageBegin(() => {
               this.loading = true;
+              if (this.statusIsError) {
+                this.statusText = '';
+                this.statusIsError = false;
+              }
             })
             .onPageEnd(() => {
               this.loading = false;
               this.probe(true);
             })
-            .onErrorReceive(() => {
-              this.loading = false;
-              this.statusText = '登录页加载失败，请检查网络后重试';
-              this.statusIsError = true;
+            .onErrorReceive((event) => {
+              // 仅主文档加载失败才提示，忽略子资源/埋点脚本报错
+              if (event && event.request && event.request.isMainFrame()) {
+                this.loading = false;
+                this.statusText = '登录页加载失败，请检查网络后重试';
+                this.statusIsError = true;
+              }
             })
           if (this.loading) {
             LoadingProgress()
@@ -256,7 +278,8 @@ export struct LoginSheet {
       const cookie: string = await this.readCookies();
       const token: string = await this.readScriptValue();
       const credential: string = token.length > 0 ? token : cookie;
-      this.captured = credential.length > 0;
+      const logged: boolean = this.looksLoggedIn(credential, cookie);
+      this.captured = logged;
 
       // 诊断：只记 Cookie 名与值长度，不记值（值里有登录态，不能落日志）
       Log.info(`登录探测 ${platformDisplayName(this.platform)}：` +
@@ -264,7 +287,7 @@ export struct LoginSheet {
         `令牌=${token.length > 0 ? `有(${token.length}字符)` : '无'} ` +
         `凭据=${credential.length}字符`);
 
-      if (!this.looksLoggedIn(credential, cookie)) {
+      if (!logged) {
         if (!auto) {
           this.statusText = '还没有检测到登录信息，请先在网页里完成登录';
           this.statusIsError = true;
@@ -279,6 +302,7 @@ export struct LoginSheet {
         valid = await api.checkLogin(credential);
       }
       if (!valid) {
+        this.captured = false;
         // 抓到了凭据但校验没过：多半是平台接口偶发失败（超时 / 403 / 风控），
         // 给出「仍然保存」出口，避免用户反复登录。
         this.canForceSave = true;

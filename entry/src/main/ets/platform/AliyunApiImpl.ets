@@ -67,7 +67,8 @@ export class AliyunApi implements NetdiskApi {
   }
 
   async checkLogin(cookie: string): Promise<boolean> {
-    return cookie.trim().length > 0;
+    const trimmed = cookie.trim();
+    return trimmed.length > 20 && trimmed.indexOf('access_token') >= 0;
   }
 
   async resolveShare(shareId: string, pwd: string, cookie: string): Promise<ShareDetail> {

@@ -107,6 +107,8 @@ export class SettingsStore {
     }
     this.store.putSync(`account.${platform}.cookie`, cookie);
     this.store.flush();
+    const v = (AppStorage.get<number>('accountVersion') ?? 0) + 1;
+    AppStorage.setOrCreate('accountVersion', v);
   }
 
   clearCookie(platform: SharePlatform): void {
@@ -127,6 +129,8 @@ export class SettingsStore {
     }
     this.store.putSync(`video.${platform}.cookie`, cookie);
     this.store.flush();
+    const v = (AppStorage.get<number>('accountVersion') ?? 0) + 1;
+    AppStorage.setOrCreate('accountVersion', v);
   }
 
   /** 通用字符串读写，供下载任务表等模块使用 */
