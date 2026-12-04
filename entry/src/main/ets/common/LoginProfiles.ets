@@ -132,7 +132,8 @@ export class LoginProfiles {
           '使用 QQ / 微信登录腾讯微云，用于取分享直链。');
       case SharePlatform.WOPAN:
         return LoginProfiles.build('https://pan.wo.cn/',
-          ['https://pan.wo.cn', 'https://panservice.mail.wo.cn', 'https://wo.cn', 'https://mail.wo.cn'],
+          ['https://pan.wo.cn', 'https://panservice.mail.wo.cn', 'https://wo.cn', 'https://mail.wo.cn',
+            'https://id.mail.wo.cn', 'https://uac.10010.com'],
           DESKTOP_UA, [], LoginProfiles.wopanScript(), '', '',
           '登录联通云盘（沃盘）账号。');
       case SharePlatform.PIKPAK:
@@ -179,7 +180,7 @@ export class LoginProfiles {
       `}catch(e){return '';}})()`;
   }
 
-  /** 联通云盘登录态扫描：兼容 localStorage / sessionStorage 多种令牌键名 */
+  /** 联通云盘登录态扫描：兼容 localStorage / sessionStorage / JWT / document.cookie */
   static wopanScript(): string {
     return `(function(){try{` +
       `var storages=[window.localStorage,window.sessionStorage];` +
@@ -190,8 +191,9 @@ export class LoginProfiles {
       `return 'accessToken='+String(ev);}}` +
       `for(var i=0;i<st.length;i++){var k=st.key(i);if(!k)continue;` +
       `var v=st.getItem(k)||'';` +
-      `if(v.length>20&&(v.indexOf('accessToken')>=0||v.indexOf('access_token')>=0||v.indexOf('userToken')>=0||v.indexOf('refreshToken')>=0)){` +
+      `if(v.length>20&&(v.indexOf('accessToken')>=0||v.indexOf('access_token')>=0||v.indexOf('userToken')>=0||v.indexOf('refreshToken')>=0||v.indexOf('eyJ')>=0)){` +
       `return 'accessToken='+v;}}}` +
+      `if(document.cookie&&document.cookie.length>10){return document.cookie;}` +
       `return '';}catch(e){return '';}})()`;
   }
 

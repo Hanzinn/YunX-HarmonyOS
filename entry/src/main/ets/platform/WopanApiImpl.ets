@@ -59,7 +59,8 @@ export class WopanApi implements NetdiskApi {
     return c.indexOf('accessToken') >= 0 || c.indexOf('access_token') >= 0 ||
       c.indexOf('userToken') >= 0 || c.indexOf('wo_token=') >= 0 ||
       c.indexOf('token=') >= 0 || c.indexOf('uid=') >= 0 ||
-      c.indexOf('userInfo') >= 0 || c.indexOf('refreshToken') >= 0;
+      c.indexOf('userInfo') >= 0 || c.indexOf('refreshToken') >= 0 ||
+      c.indexOf('eyJ') >= 0;
   }
 
   async resolveShare(shareId: string, pwd: string, cookie: string): Promise<ShareDetail> {
