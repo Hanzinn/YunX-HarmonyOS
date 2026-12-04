@@ -21,10 +21,10 @@ export class SettingsStore {
   private static instance: SettingsStore | null = null;
   private store: preferences.Preferences | null = null;
 
-  /** 下载分片并发上限（对齐 Android 端 32 上限，默认 8 并发） */
-  concurrency: number = 8;
-  /** 单分片大小（字节），默认 512KB，兼顾吞吐与进度平滑刷新 */
-  chunkSize: number = 512 * 1024;
+  /** 下载分片并发上限（对齐 Android 端 32 上限，默认 16 并发） */
+  concurrency: number = 16;
+  /** 单分片大小（字节），默认 1MB，兼顾高吞吐与进度刷新 */
+  chunkSize: number = 1024 * 1024;
   /** 保存目录（应用沙箱内绝对路径） */
   saveDir: string = '';
   proxyHost: string = '';
@@ -59,8 +59,8 @@ export class SettingsStore {
       this.store.putSync('save_dir', this.saveDir);
       this.store.flush();
     }
-    this.concurrency = this.store.getSync('concurrency_v2', 8) as number;
-    this.chunkSize = this.store.getSync('chunk_size_v3', 512 * 1024) as number;
+    this.concurrency = this.store.getSync('concurrency_v3', 16) as number;
+    this.chunkSize = this.store.getSync('chunk_size_v4', 1024 * 1024) as number;
     this.proxyHost = this.store.getSync('proxy_host', '') as string;
     this.proxyPort = this.store.getSync('proxy_port', 0) as number;
     this.clipboardDetect = this.store.getSync('clipboard_detect', true) as boolean;
@@ -83,8 +83,8 @@ export class SettingsStore {
       return;
     }
     s.putSync('save_dir', this.saveDir);
-    s.putSync('concurrency_v2', this.concurrency);
-    s.putSync('chunk_size_v3', this.chunkSize);
+    s.putSync('concurrency_v3', this.concurrency);
+    s.putSync('chunk_size_v4', this.chunkSize);
     s.putSync('proxy_host', this.proxyHost);
     s.putSync('proxy_port', this.proxyPort);
     s.putSync('clipboard_detect', this.clipboardDetect);

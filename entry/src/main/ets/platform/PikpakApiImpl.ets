@@ -62,7 +62,8 @@ export class PikpakApi implements NetdiskApi {
   }
 
   async checkLogin(cookie: string): Promise<boolean> {
-    return cookie.trim().length > 10;
+    const c = cookie.trim();
+    return c.length > 20 && c.indexOf('access_token') >= 0;
   }
 
   async resolveShare(shareId: string, pwd: string, cookie: string): Promise<ShareDetail> {

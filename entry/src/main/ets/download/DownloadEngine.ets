@@ -113,6 +113,7 @@ class RuntimeState {
   inflight: number = 0;
   /** 上次落盘时间（节流持久化） */
   lastPersist: number = 0;
+  lastTouch: number = 0;
   /** 起始下载量，用于算速度 */
   baseBytes: number = 0;
   startTime: number = 0;
@@ -130,7 +131,8 @@ class RuntimeState {
 
 const TASKS_KEY = 'download_tasks';
 const MAX_RETRY = 3;
-const FLUSH_INTERVAL_MS = 800;
+const FLUSH_INTERVAL_MS = 350;
+const PERSIST_INTERVAL_MS = 2500;
 /** 服务器忽略 Range 的内部错误前缀，由 start() 捕获后回退单流下载 */
 const RANGE_UNSUPPORTED = 'RANGE_UNSUPPORTED:';
 /** 内部哨兵：probe() 发现 Content-Type 为 mpegurl 时转交 HlsDownloader */
@@ -816,15 +818,17 @@ export class DownloadEngine {
     return headers;
   }
 
-  /** 节流落盘 + 刷新界面（下载中的高频回调只走这里） */
+  /** 节流落盘 + 刷新界面（UI 高频刷新，磁盘持久化低频节流避免阻塞主线程） */
   private persistThrottled(rt: RuntimeState): void {
     const now = Date.now();
-    if (now - rt.lastPersist <= FLUSH_INTERVAL_MS) {
-      return;
+    if (now - rt.lastTouch >= FLUSH_INTERVAL_MS) {
+      rt.lastTouch = now;
+      this.touch();
     }
-    rt.lastPersist = now;
-    this.persist();
-    this.touch();
+    if (now - rt.lastPersist >= PERSIST_INTERVAL_MS) {
+      rt.lastPersist = now;
+      this.persist();
+    }
   }
 
   /**
