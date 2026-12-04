@@ -735,7 +735,8 @@ export class DownloadEngine {
       task.chunkSize = 0;
       return;
     }
-    const size = task.chunkSize > 0 ? task.chunkSize : 2 * 1024 * 1024;
+    const configured = SettingsStore.get().chunkSize;
+    const size = task.chunkSize > 0 ? task.chunkSize : (configured > 0 ? configured : 512 * 1024);
     task.chunkSize = size;
     const chunks: ChunkState[] = [];
     let start = 0;

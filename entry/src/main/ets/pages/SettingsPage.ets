@@ -25,8 +25,8 @@ import { Type, Weight } from '../common/Type';
 struct SettingsPage {
   @StorageProp('isDarkMode') isDark: boolean = false;
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
-  @State concurrency: number = 1;
-  @State chunkMb: number = 1;
+  @State concurrency: number = 8;
+  @State chunkKb: number = 512;
   @State saveDir: string = '';
   @State clipboardDetect: boolean = true;
   @State themeMode: string = 'system';
@@ -37,7 +37,7 @@ struct SettingsPage {
   aboutToAppear(): void {
     const s = SettingsStore.get();
     this.concurrency = s.concurrency;
-    this.chunkMb = Math.max(1, Math.round(s.chunkSize / (1024 * 1024)));
+    this.chunkKb = Math.max(256, Math.round(s.chunkSize / 1024));
     this.saveDir = s.saveDir;
     this.clipboardDetect = s.clipboardDetect;
     this.themeMode = s.themeMode;
@@ -175,7 +175,7 @@ struct SettingsPage {
             .fontColor($r('app.color.brand_primary'))
         }
         .width('100%')
-        Slider({ value: this.concurrency, min: 1, max: 8, step: 1, style: SliderStyle.OutSet })
+        Slider({ value: this.concurrency, min: 1, max: 32, step: 1, style: SliderStyle.OutSet })
           .width('100%')
           .onChange((value: number) => {
             this.concurrency = Math.round(value);
@@ -183,6 +183,10 @@ struct SettingsPage {
             s.concurrency = this.concurrency;
             s.save();
           })
+        Text('迅雷/部分网盘对单连接限速约 150KB/s，提高并发数可明显提速（最高 32）')
+          .fontSize(Type.cap)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+          .width('100%')
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 8 })
@@ -196,20 +200,20 @@ struct SettingsPage {
           .fontColor(AppTheme.textPrimary(this.isDark))
           .layoutWeight(1)
         Row({ space: 6 }) {
-          ForEach([1, 2, 4], (mb: number) => {
-            Text(`${mb}MB`)
+          ForEach([256, 512, 1024, 2048], (kb: number) => {
+            Text(kb >= 1024 ? `${kb / 1024}MB` : `${kb}KB`)
               .fontSize(Type.sub)
-              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-              .backgroundColor(this.chunkMb === mb ? $r('app.color.brand_primary') : AppTheme.chipBg(this.isDark))
-              .fontColor(this.chunkMb === mb ? Color.White : AppTheme.textPrimary(this.isDark))
+              .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+              .backgroundColor(this.chunkKb === kb ? $r('app.color.brand_primary') : AppTheme.chipBg(this.isDark))
+              .fontColor(this.chunkKb === kb ? Color.White : AppTheme.textPrimary(this.isDark))
               .borderRadius(14)
               .onClick(() => {
-                this.chunkMb = mb;
+                this.chunkKb = kb;
                 const s = SettingsStore.get();
-                s.chunkSize = mb * 1024 * 1024;
+                s.chunkSize = kb * 1024;
                 s.save();
               })
-          }, (mb: number) => `${mb}`)
+          }, (kb: number) => `${kb}`)
         }
       }
       .width('100%')
@@ -218,14 +222,29 @@ struct SettingsPage {
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
 
       // 保存目录
-      Row({ space: 8 }) {
-        Text('保存目录')
-          .fontSize(Type.body)
-          .fontColor(AppTheme.textPrimary(this.isDark))
-          .layoutWeight(1)
+      Column({ space: 6 }) {
+        Row({ space: 8 }) {
+          Text('保存目录')
+            .fontSize(Type.body)
+            .fontColor(AppTheme.textPrimary(this.isDark))
+            .layoutWeight(1)
+          Button('自定义')
+            .fontSize(Type.cap)
+            .height(26)
+            .padding({ left: 12, right: 12 })
+            .backgroundColor(AppTheme.brandTint(this.isDark))
+            .fontColor($r('app.color.brand_primary'))
+            .borderRadius(13)
+            .onClick(() => {
+              this.pickDownloadDir();
+            })
+        }
+        .width('100%')
+
         Text(this.shortDir())
           .fontSize(Type.cap)
           .fontColor(AppTheme.textSecondary(this.isDark))
+          .width('100%')
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
@@ -379,9 +398,31 @@ struct SettingsPage {
 
   private shortDir(): string {
     const dir = this.saveDir;
-    if (dir.length <= 34) {
+    const prefix = '/storage/Users/currentUser/';
+    const idx = dir.indexOf(prefix);
+    if (idx >= 0) {
+      return dir.substring(idx + prefix.length);
+    }
+    if (dir.indexOf('/data/storage/') >= 0) {
+      return 'Download/com.yunx.app（未授权，暂存沙箱）';
+    }
+    if (dir.length <= 46) {
       return dir;
     }
-    return `…${dir.substring(dir.length - 32)}`;
+    return `…${dir.substring(dir.length - 44)}`;
+  }
+
+  private async pickDownloadDir(): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const dir = await SettingsStore.get().pickCustomDownloadDir(ctx);
+      if (dir.length > 0) {
+        this.saveDir = dir;
+        promptAction.showToast({ message: `保存目录已更新：${this.shortDir()}` });
+      }
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: `选择保存目录失败：${err.message}` });
+    }
   }
 }

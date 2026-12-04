@@ -2,7 +2,9 @@
 
 > **文档定位**：本仓库是 [CYQawa/YunX](https://github.com/CYQawa/YunX)（Android / Kotlin / Jetpack Compose）到 HarmonyOS 的移植工程。
 > 本文档是本项目的**唯一协作基准**：任何 AI 智能体（DeepSeek Harness / Codex / Claude Code / Cursor / Copilot 等）或人类协作者，在动手改代码、构建、提交、发布之前**必须先完整读完本文档**。
-> **同步要求**：每次功能改动、问题修复、版本发布后，**必须**更新本文档末尾的「变更日志」，并按 §2 完成「提交 + 推送 + 发布 Release」三件套。只改本地不推送视为未完成。
+> **同步要求（2026-12-04 起变更）**：**默认只在本地修改与构建，不推送 GitHub、不发 Release。**
+> 只有用户明确说出「上传 / 推送 / 发布 / 发版到 GitHub」这类指令时，才执行 §2 的「提交 + 推送 + 发布 Release」三件套。
+> 其余情况：改代码 → `build.bat assembleHap` 通过 → 更新本文档变更日志 → 停手汇报，等用户验收后再决定是否上传。
 
 ---
 
@@ -10,7 +12,7 @@
 
 1. [冻结事实清单](#0-冻结事实清单)
 2. [构建与产物](#1-构建与产物)
-3. [GitHub 同步与 Releases（每次改动必做）](#2-github-同步与-releases每次改动必做)
+3. [GitHub 同步与 Releases（仅在被要求时执行）](#2-github-同步与-releases仅在被要求时执行)
 4. [代码结构与约定](#3-代码结构与约定)
 5. [移植边界与已知缺口](#4-移植边界与已知缺口)
 6. [协作红线](#5-协作红线)
@@ -26,7 +28,7 @@
 | :--- | :--- | :--- |
 | 应用包名 | `com.yunx.app` | `AppScope/app.json5` |
 | 应用名称 | `云析` | `AppScope/resources/base/element/string.json`（`app_name`） |
-| 版本号 | `versionName 1.0.27` / `versionCode 1000027` | `AppScope/app.json5` |
+| 版本号 | `versionName 1.0.29` / `versionCode 1000029` | `AppScope/app.json5` |
 | 工程类型 | HarmonyOS NEXT HAP，Stage 模型，单 `entry` 模块 | `build-profile.json5` |
 | targetSdkVersion | `6.1.1(24)` | `build-profile.json5` |
 | compatibleSdkVersion | `5.0.0(12)` | `build-profile.json5` |
@@ -77,14 +79,18 @@ node "%DEVECO%\tools\hvigor\bin\hvigorw.js" assembleHap --no-daemon
 
 ---
 
-## 2. GitHub 同步与 Releases（每次改动必做）
+## 2. GitHub 同步与 Releases（**仅在被要求时执行**）
+
+> ⚠️ **默认不推送。** 本节的提交 / 打 tag / 建 Release / 上传 HAP 全部属于**用户显式要求才做**的操作。
+> 用户没说「上传」就只在本地改代码并编译验证，**不要 `git push`、不要 `git tag`、不要建 Release**。
+> 需要本地留痕时只做 `git commit`（不 push）即可。
 
 ### 2.1 远程与提交
 
 - **远程仓库**：`https://github.com/Hanzinn/YunX-HarmonyOS.git`
 - **主分支**：`master`
 
-每完成一次改动（哪怕是文档、注释、`.gitignore`）：
+仅在用户要求上传时执行：
 
 ```bash
 git add .
@@ -271,7 +277,7 @@ curl.exe -sS --max-time 300 -X POST `
 3. **不得擅自改包名、改许可证、删上游版权头**。
 4. **不得提交构建中间物**（`**/build`、`oh_modules`、`.hvigor`、`local.properties`）。
 5. **不得提交任何真实凭据**（Cookie / token / 私钥 / 证书密码）。
-6. **必须发版**：每次改动都要 push，并在版本变化时建 Release + 上传 HAP（§2.5 清单逐条过）。
+6. **默认不上传**：改完代码编译通过、更新本文档变更日志即可，**不要 `git push` / `git tag` / 建 Release**；只有用户明确要求「上传」时才执行 §2（含 §2.5 清单逐条过）。
 7. **改动必须留痕**：`AGENTS.md` 变更日志 + `docs/移植说明.md` 状态表同步更新。
 
 ---
@@ -308,21 +314,23 @@ curl.exe -sS --max-time 300 -X POST `
 | v1.0.25 | 2026-12-02 | feat | 新增**个人云盘管理**：定义 `PersonalDriveApi.ets` 与 `PersonalDriveRegistry.ets`，为夸克 / UC / 百度 / 123 云盘 / 迅雷实现个人目录浏览、容量配额查询、直链下载、新建文件夹、重命名与删除；新增 `pages/CloudDrivePage.ets`（支持平台切换、搜索、面包屑导航与内嵌登录），并在「我的」页新增「个人云盘」入口 |
 | v1.0.26 | 2026-12-02 | fix | 真机反馈五项交互与视觉精调：①「我的」页账号中心增加图标徽章、缩小统计行字号并收紧卡片高度；②解析结果弹窗改为半屏（`SheetSize.MEDIUM`），`showClose: false` 去掉系统重复关闭键，放大网盘标题与目录路径字号并拉开间距、缩小文件行图标与字号；③解析后固定显示「查看」入口条且移除首页右上角「xx 已完成」；④解析完成及弹窗关闭时自动 `clearFocus()` 去掉光标防止输入法重新弹出；⑤底栏取消常驻胶囊底色，恢复沉浸光感点击扩散光晕动效 |
 | v1.0.27 | 2026-12-02 | feat | 对照文析助手（`z7786/wenxi` v2.4.5+245）补齐功能与修复缺口：①新增**阿里云盘**（`AliyunApiImpl.ets`）、**天翼云盘**（`TianyiApiImpl.ets`）、**城通网盘**（`CtfileApiImpl.ets`）三大分享解析平台；②账号管理页网盘行新增「退出」按钮，支持清除已登录凭据；③设置页新增 **GitHub 下载加速**（直连 / `ghfast` / `gh-proxy`），`GitHubApiImpl` 自动应用加速前缀 |
+| v1.0.28 | 2026-12-04 | fix | ①**协作规则变更**：默认不再 push / 打 tag / 发 Release，只有用户明确要求「上传」才执行（§2、§5.6 已改）。②补 3 个缺失图标：`logo_aliyun.png` / `logo_tianyi.png` / `logo_ctfile.png`（此前阿里 / 天翼 / 城通落 `platformLogo` 的 `default` 分支显示成 APP 图标）。③首页平台芯片缩小（图标 18→14、字号 sub→cap、内距 10/12→8/10、圆角 16→12）。④**登录态抓取三处根因**：迅雷 `localStorage` 键名写死 `credentials_Xp6pAdwyJv9sQuoN`（网页换 clientId 即失效）→ 改为按前缀扫描全部键；`readScriptValue` 在 `JSON.parse` 失败时把令牌清空（迅雷存的是明文 token）→ 改为保留原串；139 `checkLogin` 要求 `Os_SSo_Sid` **且** `RMKEY`（RMKEY 常缺失）→ 改为有 `authorization` 或 `Os_SSo_Sid` 即通过。⑤登录弹窗新增「仍然保存（跳过校验）」：平台 `checkLogin` 多数要发网络请求，偶发超时/403 不再让用户白登录一次；并新增 Cookie 键名诊断日志（只记名不记值） |
+| v1.0.29 | 2026-12-04 | feat | 相比 v1.0.28 更新：①新增小飞机盘、微云、联通沃盘、PikPak 与 WebDAV 及对应图标；②修复 139 登录态、123 个人云盘 404、迅雷取直链与自建分享问题；③接入抖音 ArkWeb 网页辅助解析（过滤过场动画）并修复应用内视频播放 URI 问题；④默认下载目录改为系统公共 `Download/com.yunx.app`（支持「自定义」），默认 8 并发/512KB 分片并补齐后台保活与剪贴板回前台自动检测；⑤账号中心合并为单行进度条并加粗。注：部分网盘及视频平台暂未测试，待完善 |
 
 ---
 
 ## 附：常用命令速查
 
 ```bash
-# 构建
+# 日常（默认）：只编译验证，不推送
 build.bat assembleHap
 
-# 提交
-git add . && git commit -m "fix(net): 修正 xxx" && git push origin master
+# 可选：本地留痕（不 push）
+git add . && git commit -m "fix(net): 修正 xxx"
 
-# 打 tag 并推送（建 Release 的前置）
+# ——— 以下仅在用户明确要求「上传」时执行 ———
+git push origin master
 git tag v1.0.1 && git push origin v1.0.1
-
 # 取 GitHub token（仅用于本地发版，禁止外泄）
 "protocol=https`nhost=github.com`n`n" | git credential fill
 ```

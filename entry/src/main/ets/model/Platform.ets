@@ -18,7 +18,12 @@ export enum SharePlatform {
   GITHUB = 'github',
   ALIYUN = 'aliyun',
   TIANYI = 'tianyi',
-  CTFILE = 'ctfile'
+  CTFILE = 'ctfile',
+  FEIJIPAN = 'feijipan',
+  WEIYUN = 'weiyun',
+  WOPAN = 'wopan',
+  PIKPAK = 'pikpak',
+  WEBDAV = 'webdav'
 }
 
 /** 解析结果：share_id + 提取码 + 平台 */
@@ -36,10 +41,11 @@ export class ParsedShare {
     this.shareUrl = shareUrl;
   }
 
-  /** 交给平台实现的 id：蓝奏云系列、GitHub 与城通网盘用完整链接，其余平台用短码 */
+  /** 交给平台实现的 id：蓝奏云系列、GitHub、城通网盘与 WebDAV 用完整链接，其余平台用短码 */
   effectiveShareId(): string {
     if (this.platform === SharePlatform.LANZOU || this.platform === SharePlatform.ILANZOU ||
-      this.platform === SharePlatform.GITHUB || this.platform === SharePlatform.CTFILE) {
+      this.platform === SharePlatform.GITHUB || this.platform === SharePlatform.CTFILE ||
+      this.platform === SharePlatform.WEBDAV) {
       return this.shareUrl.length > 0 ? this.shareUrl : this.shareId;
     }
     return this.shareId;
@@ -77,6 +83,16 @@ export function platformDisplayName(platform: SharePlatform): string {
       return '天翼云盘';
     case SharePlatform.CTFILE:
       return '城通网盘';
+    case SharePlatform.FEIJIPAN:
+      return '小飞机网盘';
+    case SharePlatform.WEIYUN:
+      return '腾讯微云';
+    case SharePlatform.WOPAN:
+      return '联通云盘';
+    case SharePlatform.PIKPAK:
+      return 'PikPak';
+    case SharePlatform.WEBDAV:
+      return 'WebDAV';
     default:
       return '未知平台';
   }
@@ -107,6 +123,22 @@ export function platformLogo(platform: SharePlatform): Resource {
       return $r('app.media.logo_lanzou');
     case SharePlatform.GITHUB:
       return $r('app.media.logo_github');
+    case SharePlatform.ALIYUN:
+      return $r('app.media.logo_aliyun');
+    case SharePlatform.TIANYI:
+      return $r('app.media.logo_tianyi');
+    case SharePlatform.CTFILE:
+      return $r('app.media.logo_ctfile');
+    case SharePlatform.FEIJIPAN:
+      return $r('app.media.logo_feijipan');
+    case SharePlatform.WEIYUN:
+      return $r('app.media.logo_weiyun');
+    case SharePlatform.WOPAN:
+      return $r('app.media.logo_wopan');
+    case SharePlatform.PIKPAK:
+      return $r('app.media.logo_pikpak');
+    case SharePlatform.WEBDAV:
+      return $r('app.media.logo_webdav');
     default:
       return $r('app.media.app_icon');
   }

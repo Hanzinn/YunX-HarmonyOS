@@ -971,7 +971,7 @@ export class Pan123Api implements NetdiskApi, PersonalDriveApi {
     }
     const parentId = dirId.length > 0 ? dirId : '0';
     const path = '/b/api/file/list/new';
-    const url = `https://www.123pan.com${path}?driveId=0&limit=100&next=0` +
+    const url = `https://yun.123pan.cn${path}?driveId=0&limit=100&next=0` +
       `&orderBy=file_name&orderDirection=asc&parentFileId=${encodeURIComponent(parentId)}&trashed=false&Page=1`;
     const resp = await this.getAuth(url, path, token);
     if (Pan123Api.int(resp.code, -1) !== 0) {
@@ -1010,7 +1010,7 @@ export class Pan123Api implements NetdiskApi, PersonalDriveApi {
     }
     const ref = Pan123Api.personalRefs.get(fid);
     const path = '/b/api/file/download_info';
-    const url = `https://www.123pan.com${path}`;
+    const url = `https://yun.123pan.cn${path}`;
     const body = `{"driveId":0,"etag":"${ref?.etag ?? ''}","fileId":${fid},"s3keyFlag":"${ref?.s3KeyFlag ?? ''}","type":0,"fileName":"","size":${ref?.size ?? 0}}`;
     const resp = await this.postAuth(url, path, body, token,
       Pan123Constants.PLATFORM_WEB, Pan123Constants.APP_VERSION_WEB);
@@ -1036,7 +1036,7 @@ export class Pan123Api implements NetdiskApi, PersonalDriveApi {
     }
     const pdir = parentId.length > 0 ? parentId : '0';
     const path = '/b/api/file/upload_request';
-    const url = `https://www.123pan.com${path}`;
+    const url = `https://yun.123pan.cn${path}`;
     const safeName = name.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const body = `{"driveId":0,"etag":"","fileName":"${safeName}","parentFileId":${pdir},"size":0,"type":1,"duplicate":1}`;
     const resp = await this.postAuth(url, path, body, token,
@@ -1052,7 +1052,7 @@ export class Pan123Api implements NetdiskApi, PersonalDriveApi {
       throw new Error('请先登录 123 云盘');
     }
     const path = '/b/api/file/rename';
-    const url = `https://www.123pan.com${path}`;
+    const url = `https://yun.123pan.cn${path}`;
     const safeName = newName.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const body = `{"driveId":0,"fileId":${fid},"fileName":"${safeName}"}`;
     const resp = await this.postAuth(url, path, body, token,
@@ -1068,7 +1068,7 @@ export class Pan123Api implements NetdiskApi, PersonalDriveApi {
       throw new Error('请先登录 123 云盘');
     }
     const path = '/b/api/file/trash';
-    const url = `https://www.123pan.com${path}`;
+    const url = `https://yun.123pan.cn${path}`;
     const body = `{"driveId":0,"fileTrashInfoList":[{"fileId":${fid}}],"operation":true}`;
     const resp = await this.postAuth(url, path, body, token,
       Pan123Constants.PLATFORM_WEB, Pan123Constants.APP_VERSION_WEB);

@@ -14,42 +14,100 @@ import { AppTheme } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
 import { VideoMedia, VideoResult } from '../platform/NetdiskApi';
 
-const DOUYIN_MOBILE_UA: string =
-  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 ' +
-  '(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+const DOUYIN_UA: string =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+  '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+const HOOK_DOUYIN_XHR_JS: string = `(function(){
+  if (window.__yunx_hooked) return;
+  window.__yunx_hooked = true;
+  window.__yunx_dy_detail = null;
+  var origOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function(m, u) {
+    this.__yunx_url = String(u || '');
+    return origOpen.apply(this, arguments);
+  };
+  var origSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function() {
+    this.addEventListener('load', function() {
+      try {
+        if (this.__yunx_url && this.__yunx_url.indexOf('/aweme/detail') >= 0 && this.responseText) {
+          var j = JSON.parse(this.responseText);
+          if (j && j.aweme_detail) window.__yunx_dy_detail = j.aweme_detail;
+        }
+      } catch (e) {}
+    });
+    return origSend.apply(this, arguments);
+  };
+  if (window.fetch) {
+    var origFetch = window.fetch;
+    window.fetch = function(input) {
+      var u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+      return origFetch.apply(this, arguments).then(function(resp) {
+        if (u.indexOf('/aweme/detail') >= 0) {
+          resp.clone().json().then(function(j) {
+            if (j && j.aweme_detail) window.__yunx_dy_detail = j.aweme_detail;
+          }).catch(function(){});
+        }
+        return resp;
+      });
+    };
+  }
+})()`;
 
 const EXTRACT_DOUYIN_JS: string = `(function(){
   try {
-    var title = document.title || '抖音作品';
+    var title = '';
     var videos = [];
     var images = [];
     var cover = '';
     var author = '';
-    if (window._ROUTER_DATA && window._ROUTER_DATA.loaderData) {
+    function pickItem(item) {
+      if (!item || item.is_ads) return;
+      if (item.desc) title = item.desc;
+      if (item.author && item.author.nickname) author = item.author.nickname;
+      if (item.video && item.video.cover && item.video.cover.url_list && item.video.cover.url_list[0]) {
+        cover = item.video.cover.url_list[0];
+      }
+      if (item.images && item.images.length > 0) {
+        for (var j = 0; j < item.images.length; j++) {
+          var u = item.images[j].url_list && item.images[j].url_list[0];
+          if (u) images.push(u);
+        }
+      } else if (item.video && item.video.play_addr && item.video.play_addr.url_list && item.video.play_addr.url_list[0]) {
+        var v = item.video.play_addr.url_list[0].replace('playwm', 'play');
+        videos.push(v);
+      }
+    }
+    if (window.__yunx_dy_detail) {
+      pickItem(window.__yunx_dy_detail);
+    }
+    if (videos.length === 0 && images.length === 0 && window._ROUTER_DATA && window._ROUTER_DATA.loaderData) {
       var ld = window._ROUTER_DATA.loaderData;
       var keys = Object.keys(ld);
       for (var i = 0; i < keys.length; i++) {
         var k = keys[i];
-        if (k.indexOf('video_') >= 0 || k.indexOf('note_') >= 0) {
+        if (k.indexOf('video_') >= 0 || k.indexOf('note_') >= 0 || k.indexOf('slides_') >= 0) {
           var res = ld[k] && ld[k].videoInfoRes;
           var item = res && res.item_list && res.item_list[0];
-          if (item) {
-            if (item.desc) title = item.desc;
-            if (item.author && item.author.nickname) author = item.author.nickname;
-            if (item.video && item.video.cover && item.video.cover.url_list && item.video.cover.url_list[0]) {
-              cover = item.video.cover.url_list[0];
-            }
-            if (item.images && item.images.length > 0) {
-              for (var j = 0; j < item.images.length; j++) {
-                var u = item.images[j].url_list && item.images[j].url_list[0];
-                if (u) images.push(u);
-              }
-            } else if (item.video && item.video.play_addr && item.video.play_addr.url_list && item.video.play_addr.url_list[0]) {
-              var v = item.video.play_addr.url_list[0].replace('playwm', 'play');
-              videos.push(v);
+          if (item) pickItem(item);
+        }
+      }
+    }
+    if (videos.length === 0 && images.length === 0) {
+      var rdEl = document.getElementById('RENDER_DATA');
+      if (rdEl && rdEl.textContent) {
+        try {
+          var rd = JSON.parse(decodeURIComponent(rdEl.textContent));
+          var rkeys = Object.keys(rd);
+          for (var ri = 0; ri < rkeys.length; ri++) {
+            var node = rd[rkeys[ri]];
+            if (node && node.aweme && node.aweme.detail) {
+              pickItem(node.aweme.detail);
+              break;
             }
           }
-        }
+        } catch (e) {}
       }
     }
     if (videos.length === 0 && images.length === 0) {
@@ -60,9 +118,15 @@ const EXTRACT_DOUYIN_JS: string = `(function(){
           var sEl = vids[vi].querySelector('source');
           if (sEl) src = sEl.src;
         }
-        if (src && src.indexOf('http') === 0) videos.push(src);
+        if (src && src.indexOf('http') === 0 &&
+          src.indexOf('douyinstatic') < 0 && src.indexOf('splash') < 0 &&
+          src.indexOf('loading') < 0 && src.indexOf('lf-cdn') < 0 &&
+          (src.indexOf('douyinvod') >= 0 || src.indexOf('bytevcloud') >= 0 || src.indexOf('zjcdn') >= 0 || src.indexOf('play') >= 0)) {
+          videos.push(src);
+        }
       }
     }
+    if (!title) title = (document.title || '抖音作品').replace(/\\s*-\\s*抖音$/, '');
     return JSON.stringify({ title: title, author: author, cover: cover, videos: videos, images: images });
   } catch (e) {
     return JSON.stringify({ error: String(e) });
@@ -139,17 +203,40 @@ export struct DouyinWebSheet {
           .mixedMode(MixedMode.All)
           .onControllerAttached(() => {
             try {
-              this.controller.setCustomUserAgent(DOUYIN_MOBILE_UA);
+              this.controller.setCustomUserAgent(DOUYIN_UA);
             } catch (e) {
             }
           })
+          .onLoadIntercept((event) => {
+            if (event && event.data) {
+              const reqUrl = event.data.getRequestUrl();
+              if (reqUrl.length > 0 && !reqUrl.startsWith('http://') && !reqUrl.startsWith('https://')) {
+                return true;
+              }
+            }
+            return false;
+          })
           .onPageBegin(() => {
             this.loading = true;
+            try {
+              this.controller.runJavaScript(HOOK_DOUYIN_XHR_JS);
+            } catch (e) {
+            }
           })
           .onPageEnd(() => {
             this.loading = false;
-            this.statusMsg = '页面已加载，正在尝试提取作品…';
+            this.statusMsg = '页面已加载，正在自动提取作品…';
+            try {
+              this.controller.runJavaScript(HOOK_DOUYIN_XHR_JS);
+            } catch (e) {
+            }
             this.tryExtract(true);
+            setTimeout(() => {
+              this.tryExtract(true);
+            }, 1500);
+            setTimeout(() => {
+              this.tryExtract(true);
+            }, 3500);
           })
 
         if (this.loading) {
@@ -218,14 +305,14 @@ export struct DouyinWebSheet {
         const m = new VideoMedia();
         m.url = vids[i];
         m.kind = 'video';
-        m.headers = { 'User-Agent': DOUYIN_MOBILE_UA, 'Referer': 'https://www.douyin.com/' };
+        m.headers = { 'User-Agent': DOUYIN_UA, 'Referer': 'https://www.douyin.com/' };
         res.medias.push(m);
       }
       for (let i = 0; i < imgs.length; i++) {
         const m = new VideoMedia();
         m.url = imgs[i];
         m.kind = 'image';
-        m.headers = { 'User-Agent': DOUYIN_MOBILE_UA, 'Referer': 'https://www.douyin.com/' };
+        m.headers = { 'User-Agent': DOUYIN_UA, 'Referer': 'https://www.douyin.com/' };
         res.images.push(m);
       }
       Log.info(`[DouyinWeb] 提取成功：videos=${vids.length}, images=${imgs.length}`);

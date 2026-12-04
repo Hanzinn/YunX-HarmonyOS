@@ -20,6 +20,7 @@ import { platformDisplayName, platformLogo, SharePlatform } from '../model/Platf
 import { ShareFile } from '../model/ShareModels';
 import { DriveQuota } from '../platform/PersonalDriveApi';
 import { PersonalDriveRegistry } from '../platform/PersonalDriveRegistry';
+import { WebDavApi } from '../platform/WebDavApiImpl';
 import { LoginSheet } from '../view/LoginSheet';
 
 class DriveCrumb {
@@ -49,6 +50,10 @@ struct CloudDrivePage {
   @State showLogin: boolean = false;
   @State showNewFolder: boolean = false;
   @State showRename: boolean = false;
+  @State showWebDav: boolean = false;
+  @State davUrl: string = '';
+  @State davUser: string = '';
+  @State davPass: string = '';
   @State folderNameInput: string = '';
   @State renameTarget: ShareFile | null = null;
   @State renameInput: string = '';
@@ -151,7 +156,7 @@ struct CloudDrivePage {
     .height('100%')
     .backgroundColor(AppTheme.pageBg(this.isDark))
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    .bindSheet(this.showLogin || this.showNewFolder || this.showRename, this.sheetBuilder(), {
+    .bindSheet(this.showLogin || this.showNewFolder || this.showRename || this.showWebDav, this.sheetBuilder(), {
       height: this.showLogin ? SheetSize.LARGE : SheetSize.MEDIUM,
       showClose: false,
       dragBar: true,
@@ -160,6 +165,7 @@ struct CloudDrivePage {
         this.showLogin = false;
         this.showNewFolder = false;
         this.showRename = false;
+        this.showWebDav = false;
       }
     })
   }
@@ -181,6 +187,8 @@ struct CloudDrivePage {
           this.showLogin = false;
         }
       })
+    } else if (this.showWebDav) {
+      this.webDavSheet()
     } else if (this.showNewFolder) {
       this.newFolderSheet()
     } else {
@@ -485,7 +493,8 @@ struct CloudDrivePage {
         .fontColor(AppTheme.textSecondary(this.isDark))
         .textAlign(TextAlign.Center)
         .padding({ left: 32, right: 32 })
-      Button(`登录${platformDisplayName(this.activePlatform)}`)
+      Button(this.activePlatform === SharePlatform.WEBDAV
+        ? '配置 WebDAV 服务器' : `登录${platformDisplayName(this.activePlatform)}`)
         .fontSize(Type.body)
         .fontWeight(Weight.medium)
         .height(40)
@@ -494,12 +503,80 @@ struct CloudDrivePage {
         .fontColor(Color.White)
         .borderRadius(20)
         .onClick(() => {
-          this.showLogin = true;
+          if (this.activePlatform === SharePlatform.WEBDAV) {
+            const cfg = WebDavApi.parseConfig(SettingsStore.get().getCookie(SharePlatform.WEBDAV));
+            this.davUrl = cfg?.url ?? '';
+            this.davUser = cfg?.user ?? '';
+            this.davPass = cfg?.pass ?? '';
+            this.showWebDav = true;
+          } else {
+            this.showLogin = true;
+          }
         })
     }
     .width('100%')
     .layoutWeight(1)
     .justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
+  webDavSheet() {
+    Column({ space: 12 }) {
+      Text('连接 WebDAV 服务器')
+        .fontSize(Type.head)
+        .fontWeight(Weight.strong)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .width('100%')
+      TextInput({ text: this.davUrl, placeholder: '服务器地址，如 https://pan.example.com/dav' })
+        .height(42)
+        .backgroundColor(AppTheme.inputBg(this.isDark))
+        .borderRadius(12)
+        .fontSize(Type.sub)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .onChange((v: string) => {
+          this.davUrl = v;
+        })
+      TextInput({ text: this.davUser, placeholder: '用户名（可选）' })
+        .height(42)
+        .backgroundColor(AppTheme.inputBg(this.isDark))
+        .borderRadius(12)
+        .fontSize(Type.sub)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .onChange((v: string) => {
+          this.davUser = v;
+        })
+      TextInput({ text: this.davPass, placeholder: '密码（可选）' })
+        .height(42)
+        .type(InputType.Password)
+        .backgroundColor(AppTheme.inputBg(this.isDark))
+        .borderRadius(12)
+        .fontSize(Type.sub)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .onChange((v: string) => {
+          this.davPass = v;
+        })
+      Button('保存并连接')
+        .fontSize(Type.body)
+        .fontWeight(Weight.medium)
+        .width('100%')
+        .height(42)
+        .enabled(this.davUrl.trim().length > 0)
+        .backgroundColor($r('app.color.brand_primary'))
+        .fontColor(Color.White)
+        .borderRadius(12)
+        .onClick(() => {
+          const safeUrl = this.davUrl.trim().replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+          const safeUser = this.davUser.trim().replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+          const safePass = this.davPass.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+          const json = `{"url":"${safeUrl}","user":"${safeUser}","pass":"${safePass}"}`;
+          SettingsStore.get().setCookie(SharePlatform.WEBDAV, json);
+          this.showWebDav = false;
+          this.crumbs = [];
+          this.loadCurrentDir();
+        })
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 18, bottom: 24 })
   }
 
   @Builder

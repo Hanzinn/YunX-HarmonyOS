@@ -229,6 +229,39 @@ export class XunleiConstants {
     '+oK0AN'
   ];
 
+  // ---------- 网页通道 captcha（与 App 通道不是一套！） ----------
+  //
+  // 网页版（pan.xunlei.com）登录拿到的 access_token 只能配网页 client_id + 网页签名用，
+  // 用 App 通道的 10 盐签名去 captcha/init 会拿到降级 token，pan 接口直接回 captcha_invalid。
+  // 实测报错「接口错误 验证码无效」就是这条路径。
+  //
+  // 与 App 通道的差异：网页是 9 盐、raw 里放 host 而不是 package_name、
+  // client_version 随网页 bundle 更新（这里是 1.93.10）。
+
+  /** 网页版 OAuth client_id（抓包自 pan.xunlei.com，与 App 的 Xp6vsxz_7IYVw2BB 不同） */
+  static readonly WEB_CLIENT_ID: string = 'Xqp0kJBXWhwaTpB6';
+  static readonly WEB_CLIENT_VERSION: string = '1.93.10';
+  static readonly WEB_PACKAGE_NAME: string = 'pan.xunlei.com';
+  static readonly WEB_SIGN_HOST: string = 'pan.xunlei.com';
+
+  /** 网页版 captcha 盐（9 个，顺序敏感，来自网页 public-key 链） */
+  static readonly WEB_CAPTCHA_SALTS: string[] = [
+    'DVM8BRQfJWDsIE0JbH5GCUM0z0jU1yGymBTj4Eyloazv1F+w0G7ig',
+    'T',
+    'a1fUxfjOO1/dW++DpGupRgw9P93L',
+    'aktKbp+/lQc3MvlMHIupt65LjAgJOL6ttMFvTKK+7+WKubSf9rT',
+    'SB/ne9FQUnQmWz4Wuv9KqKfGOBOCUubpHpECxOHfD4hNoMclYA2Yq',
+    'sOZFBQ8IMFy3OFjAIf/eA65iqFvS9TIKzLyrhiT6',
+    'ZhJdLgL7MGh2GanboB0yk',
+    'Osf',
+    'v'
+  ];
+
+  /** 网页桌面 UA：网页 token 的 captcha/init 必须带，否则被风控拒绝 */
+  static readonly WEB_DESKTOP_UA: string =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ' +
+      'Chrome/131.0.0.0 Safari/537.36';
+
   /** App UA（官方 app 抓包；直链下载也必须用它） */
   static readonly APP_UA: string =
     'ANDROID-com.xunlei.downloadprovider/8.31.0.9726 netWorkType/5G appid/40 ' +
@@ -532,6 +565,11 @@ interface XunleiShareData {
 
 interface XunleiShareEnvelope {
   data?: XunleiShareData;
+  title?: string;
+  files?: XunleiFileItem[];
+  pass_code_token?: string;
+  next_page_token?: string;
+  share_status?: string;
 }
 
 interface XunleiDetailData {
@@ -541,6 +579,8 @@ interface XunleiDetailData {
 
 interface XunleiDetailEnvelope {
   data?: XunleiDetailData;
+  files?: XunleiFileItem[];
+  next_page_token?: string;
 }
 
 interface XunleiQuotaInfo {
@@ -581,6 +621,11 @@ interface XunleiFileDetailData {
 
 interface XunleiFileDetailEnvelope {
   data?: XunleiFileDetailData;
+  id?: string;
+  name?: string;
+  size?: number;
+  links?: XunleiFileLinks;
+  web_content_link?: string;
 }
 
 interface XunleiRestoreParams {
@@ -594,6 +639,8 @@ interface XunleiRestoreData {
 
 interface XunleiRestoreEnvelope {
   data?: XunleiRestoreData;
+  params?: XunleiRestoreParams;
+  file_id?: string;
 }
 
 interface XunleiCreateFolderData {
@@ -602,6 +649,8 @@ interface XunleiCreateFolderData {
 
 interface XunleiCreateFolderEnvelope {
   data?: XunleiCreateFolderData;
+  file?: XunleiCreateFolderData;
+  id?: string;
 }
 
 interface XunleiKoulingExt {
@@ -673,9 +722,24 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
   /** captcha 缓存（按设备号 + 过期时间，过期的绝不再用：网页 token 只有 300s） */
   private static captchaToken: string = '';
   private static captchaDeviceId: string = '';
+  private static captchaAction: string = '';
   private static captchaExpiresAt: number = 0;
   /** 当前 token 里的用户 ID（captcha/init 的 meta 需要，空会拿到降级 token） */
   private static currentUserId: string = '';
+
+  /**
+   * 网页通道凭据（随登录时一起抓到，`tokenOf()` 解析后填进来）。
+   *
+   * `webDeviceId` 非空即表示这是**网页 token**：captcha/init 必须走网页通道
+   * （网页 client_id + 网页 deviceId + 9 盐签名），否则服务端回 captcha_invalid。
+   */
+  private static webDeviceId: string = '';
+  private static webCaptchaToken: string = '';
+  /** 是否网页通道凭据（即使 deviceId 为空也算，签名算法与 client_id 必须跟着变） */
+  private static webChannel: boolean = false;
+
+  /** 凭据里分隔 token / 网页 deviceId / 网页 captcha 的分隔符（JWT 是 base64url+点，不会出现 `|`） */
+  static readonly WEB_META_SEPARATOR: string = '|x|';
 
   // ---------- 平台元信息 ----------
 
@@ -693,7 +757,13 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
 
   // ---------- 登录态 ----------
 
-  /** 校验 access_token：GET /drive/v1/about（App 通道包 data，网页通道是顶层 kind） */
+  /**
+   * 校验 access_token：GET /drive/v1/about（App 通道包 data，网页通道是顶层 kind）
+   *
+   * 兜底：这个接口要带设备指纹 + 签名，偶发 403/超时很常见。若网络层失败但 token
+   * 本身是合法形态的 JWT（两段点号、长度足够），按「已登录」处理并记警告——
+   * 否则用户明明登录成功，却因为一次接口抖动被判定为未登录、凭据根本存不进去。
+   */
   async checkLogin(cookie: string): Promise<boolean> {
     const token: string = this.tokenOf(cookie);
     if (token.length === 0) {
@@ -710,8 +780,10 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
       return strOr(envelope.kind, '') === 'drive#about';
     } catch (err) {
       const e = err as Error;
-      Log.warn(`迅雷登录态校验失败：${e.message}`);
-      return false;
+      const looksJwt: boolean = token.split('.').length === 3 && token.length > 40;
+      Log.warn(`迅雷登录态校验请求失败：${e.message}；token 形态${looksJwt ? '合法' : '可疑'}，` +
+        `按${looksJwt ? '已登录' : '未登录'}处理`);
+      return looksJwt;
     }
   }
 
@@ -812,16 +884,43 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
     const session: XunleiShareToken = XunleiShareToken.decode(pwdId);
     const deviceId: string = XunleiDeviceFingerprint.deviceId();
 
+    // 取直链必须走「转存到我的云盘 → 取文件详情」，全是需要鉴权 + X-Captcha-Token 的接口。
+    // 网页 token 的 captcha 只能靠网页 9 盐签名，迅雷轮换盐/版本后会一直 invalid captcha_sign
+    // （真机实测）。这里先探一次，拿不到就明确告诉用户原因，别让他等到转存时才看到莫名其妙的报错。
+    if (XunleiApi.webChannel) {
+      const probe: string = await this.ensureCaptcha(deviceId, 'GET:/drive/v1/share');
+      if (probe.length === 0) {
+        throw new Error('迅雷网页版验证码签名已失效（服务端轮换了签名盐），' +
+          '转存下载暂时不可用。可以先在网页版打开该分享，用浏览器直接下载。');
+      }
+    }
+
     const tempDirId: string = await this.ensureTempDir(token, deviceId);
-    const savedId: string = await this.restoreToDir(
-      shareId.trim(), session.passCodeToken, tempDirId, fileId, token, deviceId);
-    const entry: DownloadEntry = await this.getFileDetail(savedId, token, deviceId);
-    // 直链自带签名，转存文件删了也能继续下载 → 失败不阻断
+    let savedId: string = '';
+    let restored: boolean = false;
     try {
-      await this.batchDelete(savedId, token, deviceId);
+      savedId = await this.restoreToDir(
+        shareId.trim(), session.passCodeToken, tempDirId, fileId, token, deviceId);
+      restored = true;
     } catch (err) {
-      const e = err as Error;
-      Log.warn(`迅雷临时转存文件清理失败：${e.message}`);
+      const msg: string = (err as Error).message;
+      if (msg.indexOf('不允许转存自己的') >= 0 || msg.indexOf('file_restore_own') >= 0) {
+        // 自己分享的文件已在自己网盘中，直接取原文件详情直链，且不能删除原文件
+        Log.info('迅雷分享属于当前账号，跳过转存直接取文件详情直链');
+        savedId = fileId;
+      } else {
+        throw err as Error;
+      }
+    }
+    const entry: DownloadEntry = await this.getFileDetail(savedId, token, deviceId);
+    // 直链自带签名，仅清理本次转存的临时副本；自己的原文件绝不删除
+    if (restored) {
+      try {
+        await this.batchDelete(savedId, token, deviceId);
+      } catch (err) {
+        const e = err as Error;
+        Log.warn(`迅雷临时转存文件清理失败：${e.message}`);
+      }
     }
     return entry;
   }
@@ -874,13 +973,36 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
     const url: string = `${XunleiConstants.SHARE_URL}?share_id=${encodeURIComponent(shareId)}` +
       `&pass_code=${encodeURIComponent(pwd)}&limit=100` +
       `&page_token=${encodeURIComponent(pageToken)}&thumbnail_size=SIZE_SMALL`;
-    const anonymous: boolean = token.length === 0;
-    const text: string = await this.panCall(
-      url, token, deviceId, 'GET:/drive/v1/share', '', anonymous);
+    // 先匿名、后登录态。
+    //
+    // 原因：网页 token 需要的 captcha 只能靠网页那套 9 盐签名，而迅雷会轮换盐/版本
+    // （真机实测 `invalid captcha_sign`），本地签不出来 → 带 token 的请求必然 400。
+    // 上游 `getShare` 明确支持游客模式（不写 Authorization 也能列公开分享），
+    // 所以优先走匿名，成功率高且不依赖 captcha；匿名拿不到（需要账号权限）再退回登录态。
+    let text: string = '';
+    let anonymousError: string = '';
+    try {
+      text = await this.panCall(url, '', deviceId, 'GET:/drive/v1/share', '', true);
+    } catch (err) {
+      anonymousError = (err as Error).message;
+      if (token.length === 0) {
+        throw err as Error;
+      }
+      Log.warn(`迅雷匿名列目录失败（${anonymousError}），改用登录态重试`);
+      text = await this.panCall(url, token, deviceId, 'GET:/drive/v1/share', '', false);
+    }
     const envelope: XunleiShareEnvelope = JSON.parse(text) as XunleiShareEnvelope;
-    const data: XunleiShareData | undefined = envelope.data;
+    const data: XunleiShareData = envelope.data !== undefined && envelope.data !== null
+      ? envelope.data
+      : {
+          title: envelope.title,
+          files: envelope.files,
+          pass_code_token: envelope.pass_code_token,
+          next_page_token: envelope.next_page_token,
+          share_status: envelope.share_status
+        };
     const page: XunleiPage = new XunleiPage();
-    if (data === undefined || data === null) {
+    if (data.files === undefined && data.share_status === undefined && data.title === undefined) {
       throw new Error('迅雷分享信息缺失，请确认分享链接是否有效');
     }
     // 提取码状态：HTTP 200 但 files 为空，必须显式识别，否则会被当成「空目录」
@@ -908,13 +1030,24 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
       `&parent_id=${encodeURIComponent(parentId)}` +
       `&pass_code_token=${encodeURIComponent(passCodeToken)}&limit=100` +
       `&page_token=${encodeURIComponent(pageToken)}&thumbnail_size=SIZE_SMALL`;
-    const anonymous: boolean = token.length === 0;
-    const text: string = await this.panCall(
-      url, token, deviceId, 'GET:/drive/v1/share/detail', '', anonymous);
+    // 同 fetchSharePage：先匿名、后登录态（原因见那里的注释）
+    let text: string = '';
+    try {
+      text = await this.panCall(url, '', deviceId, 'GET:/drive/v1/share/detail', '', true);
+    } catch (err) {
+      const anonymousError: string = (err as Error).message;
+      if (token.length === 0) {
+        throw err as Error;
+      }
+      Log.warn(`迅雷匿名列子目录失败（${anonymousError}），改用登录态重试`);
+      text = await this.panCall(url, token, deviceId, 'GET:/drive/v1/share/detail', '', false);
+    }
     const envelope: XunleiDetailEnvelope = JSON.parse(text) as XunleiDetailEnvelope;
     const page: XunleiPage = new XunleiPage();
-    const data: XunleiDetailData | undefined = envelope.data;
-    if (data === undefined || data === null) {
+    const data: XunleiDetailData = envelope.data !== undefined && envelope.data !== null
+      ? envelope.data
+      : { files: envelope.files, next_page_token: envelope.next_page_token };
+    if (data.files === undefined && envelope.data === undefined) {
       throw new Error('获取迅雷分享目录失败，请稍后重试');
     }
     page.files = this.parseFiles(data.files);
@@ -930,8 +1063,16 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
     const text: string = await this.panCall(
       url, token, deviceId, `GET:/drive/v1/files/${fileId}`, '', false);
     const envelope: XunleiFileDetailEnvelope = JSON.parse(text) as XunleiFileDetailEnvelope;
-    const data: XunleiFileDetailData | undefined = envelope.data;
-    if (data === undefined || data === null) {
+    const data: XunleiFileDetailData = envelope.data !== undefined && envelope.data !== null
+      ? envelope.data
+      : {
+          id: envelope.id,
+          name: envelope.name,
+          size: envelope.size,
+          links: envelope.links,
+          web_content_link: envelope.web_content_link
+        };
+    if (data.links === undefined && data.web_content_link === undefined && data.id === undefined) {
       throw new Error('获取迅雷文件详情失败，请稍后重试');
     }
     let link: string = '';
@@ -971,15 +1112,34 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
     const body: XunleiCreateFolderBody = new XunleiCreateFolderBody();
     body.name = XunleiConstants.TEMP_DIR_NAME;
     body.parent_id = '';
-    const text: string = await this.panCall(
-      XunleiConstants.FILES_URL, token, deviceId, 'POST:/drive/v1/files', JSON.stringify(body), false);
-    const envelope: XunleiCreateFolderEnvelope = JSON.parse(text) as XunleiCreateFolderEnvelope;
-    const data: XunleiCreateFolderData | undefined = envelope.data;
-    const id: string = data === undefined || data === null ? '' : strOr(data.id, '');
-    if (id.length === 0) {
-      throw new Error('迅雷网盘创建临时转存目录失败，请稍后重试');
+    try {
+      const text: string = await this.panCall(
+        XunleiConstants.FILES_URL, token, deviceId, 'POST:/drive/v1/files', JSON.stringify(body), false);
+      const envelope: XunleiCreateFolderEnvelope = JSON.parse(text) as XunleiCreateFolderEnvelope;
+      const data: XunleiCreateFolderData | undefined = envelope.data !== undefined && envelope.data !== null
+        ? envelope.data
+        : envelope.file;
+      const id: string = data !== undefined && data !== null
+        ? strOr(data.id, '')
+        : strOr(envelope.id, '');
+      if (id.length === 0) {
+        throw new Error('迅雷网盘创建临时转存目录失败，请稍后重试');
+      }
+      return id;
+    } catch (err) {
+      const msg: string = (err as Error).message;
+      // 若提示名称重复，说明目录已存在（可能刚创建或分页未扫到），再查一次根目录兜底
+      if (msg.indexOf('重复') >= 0 || msg.indexOf('already') >= 0 || msg.indexOf('exists') >= 0) {
+        const retryRoot: ShareFile[] = await this.listOwnRoot(token, deviceId);
+        for (let i: number = 0; i < retryRoot.length; i++) {
+          const item: ShareFile = retryRoot[i];
+          if (item.isDir && item.name === XunleiConstants.TEMP_DIR_NAME && item.fid.length > 0) {
+            return item.fid;
+          }
+        }
+      }
+      throw err as Error;
     }
-    return id;
   }
 
   /** 个人网盘根目录（只用于找临时目录，最多翻 10 页） */
@@ -993,10 +1153,9 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
       const text: string = await this.panCall(
         url, token, deviceId, 'GET:/drive/v1/files', '', false);
       const envelope: XunleiDetailEnvelope = JSON.parse(text) as XunleiDetailEnvelope;
-      const data: XunleiDetailData | undefined = envelope.data;
-      if (data === undefined || data === null) {
-        break;
-      }
+      const data: XunleiDetailData = envelope.data !== undefined && envelope.data !== null
+        ? envelope.data
+        : { files: envelope.files, next_page_token: envelope.next_page_token };
       const files: ShareFile[] = this.parseFiles(data.files);
       for (let i: number = 0; i < files.length; i++) {
         all.push(files[i]);
@@ -1024,26 +1183,26 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
     const text: string = await this.panCall(
       XunleiConstants.RESTORE_URL, token, deviceId, 'POST:/drive/v1/share/restore', JSON.stringify(body), false);
     const envelope: XunleiRestoreEnvelope = JSON.parse(text) as XunleiRestoreEnvelope;
-    const data: XunleiRestoreData | undefined = envelope.data;
+    const data: XunleiRestoreData = envelope.data !== undefined && envelope.data !== null
+      ? envelope.data
+      : { params: envelope.params, file_id: envelope.file_id };
     let savedId: string = '';
-    if (data !== undefined && data !== null) {
-      const params: XunleiRestoreParams | undefined = data.params;
-      const trace: string = params === undefined || params === null ? '' : strOr(params.trace_file_ids, '');
-      if (trace.length > 0) {
-        try {
-          // trace_file_ids 是 JSON 字符串：{"分享文件id":"转存后新id"}
-          const mapping: Record<string, string> = JSON.parse(trace) as Record<string, string>;
-          const mapped: string | undefined = mapping[fileId];
-          if (mapped !== undefined && mapped !== null && mapped.length > 0) {
-            savedId = mapped;
-          }
-        } catch (err) {
-          Log.warn('迅雷转存返回的 trace_file_ids 无法解析');
+    const params: XunleiRestoreParams | undefined = data.params;
+    const trace: string = params === undefined || params === null ? '' : strOr(params.trace_file_ids, '');
+    if (trace.length > 0) {
+      try {
+        // trace_file_ids 是 JSON 字符串：{"分享文件id":"转存后新id"}
+        const mapping: Record<string, string> = JSON.parse(trace) as Record<string, string>;
+        const mapped: string | undefined = mapping[fileId];
+        if (mapped !== undefined && mapped !== null && mapped.length > 0) {
+          savedId = mapped;
         }
+      } catch (err) {
+        Log.warn('迅雷转存返回的 trace_file_ids 无法解析');
       }
-      if (savedId.length === 0) {
-        savedId = strOr(data.file_id, '');
-      }
+    }
+    if (savedId.length === 0) {
+      savedId = strOr(data.file_id, '');
     }
     if (savedId.length === 0) {
       throw new Error('迅雷转存失败：未能取得转存后的文件 id，请确认提取码是否正确');
@@ -1063,11 +1222,13 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
   // ---------- 请求层 ----------
 
   /** pan 请求头：Bearer + 设备 + 版本 + captcha（与原实现逐项一致） */
-  private panHeaders(token: string, deviceId: string, captchaToken: string): Record<string, string> {
+  private panHeaders(token: string, deviceId: string, captchaToken: string, anonymous: boolean = false): Record<string, string> {
+    const isWeb = !anonymous && XunleiApi.webChannel;
     const headers: Record<string, string> = {};
-    headers['User-Agent'] = XunleiConstants.WEB_UA;
+    headers['User-Agent'] = isWeb ? XunleiConstants.WEB_DESKTOP_UA : XunleiConstants.WEB_UA;
     headers['X-Device-Id'] = deviceId;
-    headers['X-Client-Version'] = '8.31.0.9726';
+    headers['X-Client-Id'] = isWeb ? XunleiConstants.WEB_CLIENT_ID : XunleiConstants.APP_CLIENT_ID;
+    headers['X-Client-Version'] = isWeb ? XunleiConstants.WEB_CLIENT_VERSION : XunleiConstants.APP_CLIENT_VERSION;
     headers['Content-Type'] = 'application/json';
     headers['Origin'] = 'https://pan.xunlei.com';
     headers['Referer'] = 'https://pan.xunlei.com/';
@@ -1090,10 +1251,17 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
   private async panCall(url: string, token: string, deviceId: string, action: string,
     body: string, anonymous: boolean): Promise<string> {
     const isPost: boolean = body.length > 0;
-    let captchaToken: string = anonymous ? '' : await this.ensureCaptcha(deviceId, action);
+    // 网页 token 与网页 deviceId 是绑定的：拿 App 指纹去配网页 token，服务端会判 captcha_invalid。
+    // 但**匿名**请求不能带网页那个 70 字符的 deviceid —— 迅雷的 X-Device-Id 只认 32 位，
+    // 上游匿名走的是 `guestDeviceId = newDeviceId()`（现生成的 32 位）。混用会让匿名也 400。
+    const effectiveDeviceId: string = (!anonymous && XunleiApi.webDeviceId.length > 0)
+      ? XunleiApi.webDeviceId : deviceId;
+    let captchaToken: string = anonymous ? '' : await this.ensureCaptcha(effectiveDeviceId, action, false);
+    Log.info(`迅雷 pan 请求 ${action} 匿名=${anonymous} deviceId=${effectiveDeviceId.length}位 ` +
+      `captcha=${captchaToken.length}位`);
     let attempt: number = 0;
     while (attempt < 2) {
-      const headers: Record<string, string> = this.panHeaders(token, deviceId, captchaToken);
+      const headers: Record<string, string> = this.panHeaders(token, effectiveDeviceId, captchaToken, anonymous);
       const request: HttpRequest = isPost ? HttpRequest.post(url, body, headers) : HttpRequest.get(url, headers);
       const res: HttpResponse = await this.sendOnce(request, action);
       const text: string = res.text;
@@ -1110,14 +1278,18 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
       if (res.ok() && errorText.length === 0) {
         return text;
       }
+      Log.warn(`迅雷 pan 响应异常 ${action} HTTP=${res.status} err=${errorText} ` +
+        `desc=${strOr(envelope.error_description, '')} msg=${strOr(envelope.message, '')}`);
       if (!anonymous && (res.status === 401 || errorText === 'unauthenticated')) {
         throw new Error('迅雷登录态已失效，请重新登录迅雷网盘');
       }
-      if (!anonymous && errorText === 'captcha_invalid' && attempt === 0) {
+      if ((errorText === 'captcha_invalid' || errorText === 'captcha_required') && attempt === 0) {
         attempt++;
         XunleiApi.captchaToken = '';
         XunleiApi.captchaExpiresAt = 0;
-        captchaToken = await this.ensureCaptcha(deviceId, action);
+        XunleiApi.captchaDeviceId = '';
+        XunleiApi.captchaAction = '';
+        captchaToken = await this.ensureCaptcha(effectiveDeviceId, action, anonymous);
         continue;
       }
       throw new Error(this.describeError(envelope, res.status));
@@ -1155,53 +1327,105 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
   // ---------- captcha ----------
 
   /**
-   * 取（带缓存的）captcha_token。失败时返回空串：GET 分享接口本身允许不带 captcha，
-   * 不能因为验证码初始化失败就把整条解析链路挡住。
+   * 取（带缓存的）captcha_token。
+   *
+   * 两条通道，凭据决定走哪条：
+   * - **网页通道**（登录时抓到了网页 deviceId）：网页 client_id + 网页 deviceId + 9 盐签名，
+   *   头部带 Origin/Referer/桌面 UA，body 不带 redirect_uri；
+   * - **App 通道**：App client_id + 设备指纹 + 10 盐签名。
+   *
+   * 混用会拿到降级 token，pan 接口回 `captcha_invalid`（真机报「接口错误 验证码无效」）。
+   * 失败时返回空串：GET 分享接口允许不带 captcha，不能因为初始化失败就挡住整条链路。
    */
-  private async ensureCaptcha(deviceId: string, action: string): Promise<string> {
+  private async ensureCaptcha(deviceId: string, action: string, anonymous: boolean = false): Promise<string> {
     const now: number = Date.now();
-    if (XunleiApi.captchaToken.length > 0 && XunleiApi.captchaDeviceId === deviceId &&
-      XunleiApi.captchaExpiresAt > now) {
+    const isWeb: boolean = !anonymous && XunleiApi.webChannel;
+    // 网页 deviceId 缺失时退回设备指纹，但签名算法仍必须是网页那套
+    const effectiveDeviceId: string = (!anonymous && XunleiApi.webDeviceId.length > 0)
+      ? XunleiApi.webDeviceId : deviceId;
+
+    // 优先用「登录时从网页 localStorage 抓到的 captcha」：
+    // 那是页面自己签出来的，一定有效；本地 9 盐签名一旦碰上迅雷轮换盐/版本
+    // 就会被判 invalid captcha_sign（真机日志实证）。
+    if (!anonymous && XunleiApi.webCaptchaToken.length > 0 && XunleiApi.webCaptchaToken.length < 4096 &&
+      XunleiApi.webCaptchaToken.indexOf('{') < 0) {
+      const pageToken: string = XunleiApi.webCaptchaToken;
+      XunleiApi.webCaptchaToken = '';   // 只用一次，失效后走本地签名
+      XunleiApi.captchaToken = pageToken;
+      XunleiApi.captchaDeviceId = effectiveDeviceId;
+      XunleiApi.captchaAction = action;
+      XunleiApi.captchaExpiresAt = now + 120000;
+      Log.info('迅雷使用网页抓到的 captcha token');
+      return pageToken;
+    }
+
+    if (XunleiApi.captchaToken.length > 0 && XunleiApi.captchaDeviceId === effectiveDeviceId &&
+      XunleiApi.captchaAction === action && XunleiApi.captchaExpiresAt > now) {
       return XunleiApi.captchaToken;
     }
+
     const ts: string = `${now}`;
     const meta: XunleiCaptchaMeta = new XunleiCaptchaMeta();
-    meta.client_version = XunleiConstants.APP_CLIENT_VERSION;
-    meta.package_name = XunleiConstants.APP_PACKAGE_NAME;
-    meta.timestamp = ts;
-    meta.captcha_sign = this.buildCaptchaSign(deviceId, ts);
-    meta.user_id = XunleiApi.currentUserId;
     const body: XunleiCaptchaBody = new XunleiCaptchaBody();
-    body.client_id = XunleiConstants.APP_CLIENT_ID;
-    body.action = action;
-    body.device_id = deviceId;
-    body.redirect_uri = 'xlaccsdk01://xunlei.com/callback?state=harbor';
-    body.meta = meta;
-    body.captcha_token = '';
-
     const headers: Record<string, string> = {};
-    headers['User-Agent'] = XunleiConstants.APP_UA;
-    headers['Accept'] = 'application/json;charset=UTF-8';
-    headers['Content-Type'] = 'application/json';
-    headers['X-Client-Id'] = XunleiConstants.APP_CLIENT_ID;
-    headers['X-Device-Id'] = deviceId;
-    headers['X-Client-Version'] = '8.31.0.9726';
+
+    if (isWeb) {
+      meta.client_version = XunleiConstants.WEB_CLIENT_VERSION;
+      meta.package_name = XunleiConstants.WEB_PACKAGE_NAME;
+      meta.timestamp = ts;
+      meta.captcha_sign = this.buildWebCaptchaSign(effectiveDeviceId, ts);
+      meta.user_id = XunleiApi.currentUserId;
+      body.client_id = XunleiConstants.WEB_CLIENT_ID;
+      body.action = action;
+      body.device_id = effectiveDeviceId;
+      body.meta = meta;
+      body.captcha_token = '';
+      // 网页通道不带 redirect_uri（带了会被当作 App 通道请求）
+      headers['Accept'] = '*/*';
+      headers['Content-Type'] = 'text/plain;charset=UTF-8';
+      headers['Origin'] = 'https://pan.xunlei.com';
+      headers['Referer'] = 'https://pan.xunlei.com/';
+      headers['User-Agent'] = XunleiConstants.WEB_DESKTOP_UA;
+    } else {
+      meta.client_version = XunleiConstants.APP_CLIENT_VERSION;
+      meta.package_name = XunleiConstants.APP_PACKAGE_NAME;
+      meta.timestamp = ts;
+      meta.captcha_sign = this.buildCaptchaSign(effectiveDeviceId, ts);
+      meta.user_id = XunleiApi.currentUserId;
+      body.client_id = XunleiConstants.APP_CLIENT_ID;
+      body.action = action;
+      body.device_id = effectiveDeviceId;
+      body.redirect_uri = 'xlaccsdk01://xunlei.com/callback?state=harbor';
+      body.meta = meta;
+      body.captcha_token = '';
+      headers['User-Agent'] = XunleiConstants.APP_UA;
+      headers['Accept'] = 'application/json;charset=UTF-8';
+      headers['Content-Type'] = 'application/json';
+      headers['X-Client-Id'] = XunleiConstants.APP_CLIENT_ID;
+      headers['X-Device-Id'] = effectiveDeviceId;
+      headers['X-Client-Version'] = XunleiConstants.APP_CLIENT_VERSION;
+    }
+
     try {
       const res: HttpResponse = await HttpClient.send(
         HttpRequest.post(XunleiConstants.CAPTCHA_INIT_URL, JSON.stringify(body), headers));
       const parsed: XunleiCaptchaResponse = JSON.parse(res.text) as XunleiCaptchaResponse;
       const captcha: string = strOr(parsed.captcha_token, '');
       if (captcha.length === 0) {
+        Log.warn(`迅雷验证码初始化未拿到 token（通道=${isWeb ? 'web' : 'app'}）：${res.text}`);
         return '';
       }
+      // 与网页一致：提前 30s 视为过期，避免踩在边界上刚好失效
       const ttl: number = numOr(parsed.expires_in, 300);
+      const margin: number = isWeb ? 30 : 5;
       XunleiApi.captchaToken = captcha;
-      XunleiApi.captchaDeviceId = deviceId;
-      XunleiApi.captchaExpiresAt = now + (ttl > 5 ? ttl - 5 : 1) * 1000;
+      XunleiApi.captchaDeviceId = effectiveDeviceId;
+      XunleiApi.captchaAction = action;
+      XunleiApi.captchaExpiresAt = now + Math.max(1, ttl - margin) * 1000;
       return captcha;
     } catch (err) {
       const e = err as Error;
-      Log.warn(`迅雷验证码初始化失败：${e.message}`);
+      Log.warn(`迅雷验证码初始化失败（通道=${isWeb ? 'web' : 'app'}）：${e.message}`);
       return '';
     }
   }
@@ -1216,14 +1440,56 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
     return `1.${hash}`;
   }
 
+  /** 网页 captcha_sign：raw = client_id + version + host + device_id + ts，9 层 md5(raw+salt)，前缀 "1." */
+  private buildWebCaptchaSign(deviceId: string, tsMs: string): string {
+    let hash: string = XunleiConstants.WEB_CLIENT_ID + XunleiConstants.WEB_CLIENT_VERSION +
+      XunleiConstants.WEB_SIGN_HOST + deviceId + tsMs;
+    for (let i: number = 0; i < XunleiConstants.WEB_CAPTCHA_SALTS.length; i++) {
+      hash = Digest.md5Hex(hash + XunleiConstants.WEB_CAPTCHA_SALTS[i]);
+    }
+    return `1.${hash}`;
+  }
+
   // ---------- 凭据 / token 解析 ----------
 
-  /** 迅雷的登录凭据是 access_token；兼容上层存成 "Bearer xxx" 的形态 */
+  /**
+   * 迅雷的登录凭据。
+   *
+   * 两种形态：
+   * - `access_token`（App 通道，老数据）；
+   * - `access_token|x|webDeviceId|webCaptchaToken`（网页登录抓到的，见 LoginProfiles.xunleiScript）。
+   *
+   * 网页 token 必须配网页 deviceId 走网页 captcha 通道，否则 pan 接口回 captcha_invalid，
+   * 所以这里解析后把网页信息写进静态字段，供 ensureCaptcha / panCall 使用。
+   */
   private tokenOf(cookie: string): string {
     let text: string = cookie.trim();
     if (text.toLowerCase().startsWith('bearer ')) {
       text = text.substring(7).trim();
     }
+
+    // 拆网页附加信息
+    const parts: string[] = text.split(XunleiApi.WEB_META_SEPARATOR);
+    if (parts.length >= 2) {
+      text = parts[0].trim();
+      XunleiApi.webChannel = true;
+      XunleiApi.webDeviceId = parts.length > 1 ? parts[1].trim() : '';
+      XunleiApi.webCaptchaToken = parts.length > 2 ? parts[2].trim() : '';
+      // 换账号时清掉旧 captcha 缓存，避免拿上一个账号的 token
+      XunleiApi.captchaToken = '';
+      XunleiApi.captchaExpiresAt = 0;
+      XunleiApi.captchaDeviceId = '';
+      XunleiApi.captchaAction = '';
+    } else {
+      XunleiApi.webChannel = false;
+      XunleiApi.webDeviceId = '';
+      XunleiApi.webCaptchaToken = '';
+    }
+    if (XunleiApi.webChannel) {
+      Log.info(`迅雷凭据：网页通道 token=${text.length} deviceId=${XunleiApi.webDeviceId.length} ` +
+        `captcha=${XunleiApi.webCaptchaToken.length}`);
+    }
+
     if (text.length > 0 && XunleiApi.currentUserId.length === 0) {
       const sub: string = this.jwtSub(text);
       if (sub.length > 0) {

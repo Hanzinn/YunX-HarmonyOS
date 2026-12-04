@@ -11,7 +11,7 @@
 
 import { promptAction } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { picker, fileIo as fs } from '@kit.CoreFileKit';
+import { picker, fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { DownloadEngine, DownloadTask, TaskStatus } from '../download/DownloadEngine';
 import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
@@ -631,14 +631,14 @@ export struct DownloadView {
 
       if (this.previewTaskItem !== null) {
         if (this.isImageFile(this.previewTaskItem.name)) {
-          Image(`file://${this.previewTaskItem.savePath}`)
+          Image(this.previewUri(this.previewTaskItem.savePath))
             .width('100%')
             .layoutWeight(1)
             .objectFit(ImageFit.Contain)
             .borderRadius(12)
             .backgroundColor(AppTheme.inputBg(this.isDark))
         } else if (this.isVideoFile(this.previewTaskItem.name)) {
-          Video({ src: `file://${this.previewTaskItem.savePath}` })
+          Video({ src: this.previewUri(this.previewTaskItem.savePath) })
             .width('100%')
             .layoutWeight(1)
             .autoPlay(true)
@@ -651,6 +651,14 @@ export struct DownloadView {
     .width('100%')
     .height('100%')
     .padding({ left: 16, right: 16, top: 14, bottom: 24 })
+  }
+
+  private previewUri(path: string): string {
+    try {
+      return fileUri.getUriFromPath(path);
+    } catch (e) {
+      return `file://${path}`;
+    }
   }
 
   /** 导出已下载文件到系统公共目录（用户自选保存位置） */

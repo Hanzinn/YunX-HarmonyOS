@@ -28,6 +28,15 @@ const ERR_NO_COOKIE: number = 17100002;
 /** 自动探测的最小间隔：登录页会连续跳转，太频繁会打爆平台接口 */
 const AUTO_PROBE_INTERVAL_MS: number = 4000;
 
+/**
+ * 自动探测节流时间戳，**模块级**而不是组件字段。
+ *
+ * 原因：登录页会随 iframe / 重定向不断触发 onPageEnd，弹窗组件被重建时
+ * 实例字段会归零，导致同一秒内连发好几次探测（真机日志里出现过 200ms 连发 5 次），
+ * 既刷屏又浪费请求。
+ */
+let lastAutoProbeAt: number = 0;
+
 @Component
 export struct LoginSheet {
   /** 要登录哪个平台（登录页、要抓的域、取令牌脚本都由 LoginProfiles 决定） */
@@ -42,9 +51,11 @@ export struct LoginSheet {
   @State busy: boolean = false;
   @State loading: boolean = false;
   @State captured: boolean = false;
+  /** 平台校验失败但已抓到凭据时，允许用户跳过校验强制保存 */
+  @State canForceSave: boolean = false;
+  @State forceCredential: string = '';
   private controller: webview.WebviewController = new webview.WebviewController();
   private profile: LoginProfile = new LoginProfile();
-  private lastProbe: number = 0;
 
   aboutToAppear(): void {
     this.profile = LoginProfiles.of(this.platform);
@@ -185,6 +196,21 @@ export struct LoginSheet {
           .fontColor(this.statusIsError ? $r('app.color.danger') : $r('app.color.success'))
           .width('100%')
       }
+      // 平台校验失败但确实抓到了凭据：允许强制保存。
+      // 多数平台的 checkLogin 要发网络请求，偶发超时/403 不该让用户白登录一次。
+      if (this.canForceSave) {
+        Button('仍然保存（跳过校验）')
+          .fontSize(Type.sub)
+          .height(34)
+          .width('100%')
+          .backgroundColor(AppTheme.chipBg(this.isDark))
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .onClick(() => {
+            this.canForceSave = false;
+            promptAction.showToast({ message: '已保存，若解析失败请重新登录' });
+            this.onSaved(this.forceCredential);
+          })
+      }
       Row({ space: 10 }) {
         Text(this.captured ? '已拿到登录态，正在校验…' : '登录完成后点右侧按钮保存')
           .fontSize(Type.cap)
@@ -216,12 +242,14 @@ export struct LoginSheet {
     }
     if (auto) {
       const now: number = Date.now();
-      if (now - this.lastProbe < AUTO_PROBE_INTERVAL_MS) {
+      if (now - lastAutoProbeAt < AUTO_PROBE_INTERVAL_MS) {
         return;
       }
-      this.lastProbe = now;
+      lastAutoProbeAt = now;
     }
     this.busy = true;
+    this.canForceSave = false;
+    this.forceCredential = '';
     this.statusText = auto ? '' : '正在读取登录态…';
     this.statusIsError = false;
     try {
@@ -229,6 +257,12 @@ export struct LoginSheet {
       const token: string = await this.readScriptValue();
       const credential: string = token.length > 0 ? token : cookie;
       this.captured = credential.length > 0;
+
+      // 诊断：只记 Cookie 名与值长度，不记值（值里有登录态，不能落日志）
+      Log.info(`登录探测 ${platformDisplayName(this.platform)}：` +
+        `cookie=[${LoginSheet.cookieSummary(cookie).join(',')}] ` +
+        `令牌=${token.length > 0 ? `有(${token.length}字符)` : '无'} ` +
+        `凭据=${credential.length}字符`);
 
       if (!this.looksLoggedIn(credential, cookie)) {
         if (!auto) {
@@ -245,10 +279,15 @@ export struct LoginSheet {
         valid = await api.checkLogin(credential);
       }
       if (!valid) {
+        // 抓到了凭据但校验没过：多半是平台接口偶发失败（超时 / 403 / 风控），
+        // 给出「仍然保存」出口，避免用户反复登录。
+        this.canForceSave = true;
+        this.forceCredential = credential;
         if (!auto) {
-          this.statusText = '平台校验未通过：可能还没登录完成，或登录态不完整，请稍后重试';
+          this.statusText = '平台校验未通过（可能是网络问题），可点下方「仍然保存」';
           this.statusIsError = true;
         }
+        Log.warn(`${platformDisplayName(this.platform)} 登录校验未通过，已提供强制保存入口`);
         return;
       }
       this.statusText = '登录成功';
@@ -320,13 +359,19 @@ export struct LoginSheet {
     }
     let text: string = LoginSheet.unquote(raw);
     if (this.profile.scriptField.length > 0 && text.length > 0) {
-      try {
-        const parsed: Record<string, string> = JSON.parse(text) as Record<string, string>;
-        const field: string | undefined = parsed[this.profile.scriptField];
-        text = field === undefined ? '' : `${field}`;
-      } catch (e) {
-        text = '';
+      const trimmed: string = text.trim();
+      if (trimmed.startsWith('{')) {
+        // 值是 JSON（123 / 阿里）：取声明字段
+        try {
+          const parsed: Record<string, string> = JSON.parse(trimmed) as Record<string, string>;
+          const field: string | undefined = parsed[this.profile.scriptField];
+          text = field === undefined ? '' : `${field}`;
+        } catch (e) {
+          text = '';
+        }
       }
+      // 不是 JSON 说明 localStorage 里存的就是令牌明文（迅雷部分版本如此），原样使用。
+      // 旧实现在这里一律 text='' ，导致迅雷「登录成功却抓不到 access_token」。
     }
     if (text.length === 0) {
       return '';
@@ -354,6 +399,34 @@ export struct LoginSheet {
       }
     }
     return true;
+  }
+
+  /**
+   * 生成 Cookie 摘要：`名字(值长度)`。
+   *
+   * 只记名字和长度，不记值（值就是登录态，不能落日志）。
+   * 带长度是因为「有这个名字」和「值非空」是两件事——139 真机日志里
+   * `authorization` 存在但值为空，只看名字会误判成已登录。
+   */
+  private static cookieSummary(cookie: string): string[] {
+    const out: string[] = [];
+    if (cookie.length === 0) {
+      return out;
+    }
+    const parts: string[] = cookie.split(';');
+    for (let i = 0; i < parts.length; i++) {
+      const pair: string = parts[i].trim();
+      if (pair.length === 0) {
+        continue;
+      }
+      const eq: number = pair.indexOf('=');
+      const name: string = eq > 0 ? pair.substring(0, eq).trim() : pair;
+      const valueLen: number = eq > 0 ? pair.substring(eq + 1).trim().length : 0;
+      if (name.length > 0) {
+        out.push(`${name}(${valueLen})`);
+      }
+    }
+    return out;
   }
 
   /** 去掉 runJavaScript 返回值外面的 JSON 引号 */

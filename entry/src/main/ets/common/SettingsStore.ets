@@ -10,6 +10,7 @@
 
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
+import { fileUri, picker } from '@kit.CoreFileKit';
 import { Log } from '../common/Log';
 import { SharePlatform } from '../model/Platform';
 import { VideoPlatform } from '../platform/NetdiskApi';
@@ -20,10 +21,10 @@ export class SettingsStore {
   private static instance: SettingsStore | null = null;
   private store: preferences.Preferences | null = null;
 
-  /** 下载分片并发上限（对齐 Android 端 32 上限） */
-  concurrency: number = 1;
-  /** 单分片大小（字节），默认 2MB */
-  chunkSize: number = 1 * 1024 * 1024;
+  /** 下载分片并发上限（对齐 Android 端 32 上限，默认 8 并发） */
+  concurrency: number = 8;
+  /** 单分片大小（字节），默认 512KB，兼顾吞吐与进度平滑刷新 */
+  chunkSize: number = 512 * 1024;
   /** 保存目录（应用沙箱内绝对路径） */
   saveDir: string = '';
   proxyHost: string = '';
@@ -34,6 +35,7 @@ export class SettingsStore {
   themeMode: string = 'system';
   /** GitHub 下载加速前缀（空串表示直连） */
   githubMirror: string = '';
+  private publicDirPrompted: boolean = false;
 
   static get(): SettingsStore {
     if (SettingsStore.instance === null) {
@@ -52,9 +54,13 @@ export class SettingsStore {
     this.saveDir = this.store.getSync('save_dir', defaultDir) as string;
     if (this.saveDir.length === 0) {
       this.saveDir = defaultDir;
+    } else if (this.saveDir.indexOf('com.yunx.app/YunX') >= 0) {
+      this.saveDir = this.saveDir.replace(/\/YunX$/, '');
+      this.store.putSync('save_dir', this.saveDir);
+      this.store.flush();
     }
-    this.concurrency = this.store.getSync('concurrency', 1) as number;
-    this.chunkSize = this.store.getSync('chunk_size_v2', 1 * 1024 * 1024) as number;
+    this.concurrency = this.store.getSync('concurrency_v2', 8) as number;
+    this.chunkSize = this.store.getSync('chunk_size_v3', 512 * 1024) as number;
     this.proxyHost = this.store.getSync('proxy_host', '') as string;
     this.proxyPort = this.store.getSync('proxy_port', 0) as number;
     this.clipboardDetect = this.store.getSync('clipboard_detect', true) as boolean;
@@ -77,8 +83,8 @@ export class SettingsStore {
       return;
     }
     s.putSync('save_dir', this.saveDir);
-    s.putSync('concurrency', this.concurrency);
-    s.putSync('chunk_size_v2', this.chunkSize);
+    s.putSync('concurrency_v2', this.concurrency);
+    s.putSync('chunk_size_v3', this.chunkSize);
     s.putSync('proxy_host', this.proxyHost);
     s.putSync('proxy_port', this.proxyPort);
     s.putSync('clipboard_detect', this.clipboardDetect);
@@ -142,5 +148,70 @@ export class SettingsStore {
     }
     this.store.putSync(key, value);
     this.store.flush();
+  }
+
+  /** 当前保存目录是否已指向系统公共 Download/com.yunx.app 目录 */
+  isPublicDownloadDir(): boolean {
+    return this.saveDir.indexOf('/data/storage/') < 0 && this.saveDir.indexOf('Download') >= 0;
+  }
+
+  /**
+   * 首次进入自动授权系统公共 `Download/com.yunx.app` 目录（若尚未授权）。
+   */
+  async ensurePublicDownloadDir(context: common.UIAbilityContext): Promise<void> {
+    if (this.isPublicDownloadDir() || this.publicDirPrompted) {
+      return;
+    }
+    this.publicDirPrompted = true;
+    try {
+      await this.authorizePublicDownloadDir(context);
+    } catch (e) {
+      const err = e as Error;
+      Log.warn(`自动授权公共下载目录失败，继续使用沙箱目录：${err.message}`);
+    }
+  }
+
+  /**
+   * 打开系统文件管理器让用户自定义选择保存目录；
+   * 若当前设备不支持文件夹选择能力，则回退为系统公共 Download/com.yunx.app 目录授权。
+   */
+  async pickCustomDownloadDir(context: common.UIAbilityContext): Promise<string> {
+    try {
+      const opts = new picker.DocumentSelectOptions();
+      opts.selectMode = picker.DocumentSelectMode.FOLDER;
+      opts.maxSelectNumber = 1;
+      const documentPicker = new picker.DocumentViewPicker(context);
+      const uris: string[] = await documentPicker.select(opts);
+      if (uris.length === 0) {
+        return '';
+      }
+      const chosen = new fileUri.FileUri(uris[0]).path.replace(/\/+$/, '');
+      if (chosen.length > 0) {
+        this.saveDir = chosen;
+        this.save();
+      }
+      return chosen;
+    } catch (e) {
+      const err = e as Error;
+      Log.warn(`文件夹选择器不可用，回退公共 Download 目录授权：${err.message}`);
+      return await this.authorizePublicDownloadDir(context);
+    }
+  }
+
+  /**
+   * 通过系统 DocumentPickerMode.DOWNLOAD 授权访问用户公共 `Download/com.yunx.app` 目录。
+   */
+  async authorizePublicDownloadDir(context: common.UIAbilityContext): Promise<string> {
+    const opts = new picker.DocumentSaveOptions();
+    opts.pickerMode = picker.DocumentPickerMode.DOWNLOAD;
+    const documentPicker = new picker.DocumentViewPicker(context);
+    const uris: string[] = await documentPicker.save(opts);
+    if (uris.length === 0) {
+      return '';
+    }
+    const basePath = new fileUri.FileUri(uris[0]).path.replace(/\/+$/, '');
+    this.saveDir = basePath;
+    this.save();
+    return basePath;
   }
 }

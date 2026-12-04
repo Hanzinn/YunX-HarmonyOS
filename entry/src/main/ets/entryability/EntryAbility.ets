@@ -72,6 +72,8 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate('sys_color_mode_dark', sysDark);
     const isDark = resolveThemeDark(SettingsStore.get().themeMode, sysDark);
     setDarkMode(isDark);
+    const fg = (AppStorage.get<number>('foregroundTick') ?? 0) + 1;
+    AppStorage.setOrCreate('foregroundTick', fg);
     try {
       window.getLastWindow(this.context).then((win: window.Window) => {
         applySystemBars(win, isDark);

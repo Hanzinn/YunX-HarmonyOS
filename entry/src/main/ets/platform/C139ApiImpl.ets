@@ -388,20 +388,29 @@ export class C139Api implements NetdiskApi {
   }
 
   /**
-   * 登录态校验：与 Android C139Constants.isValidCookie 一致，纯本地判断（不发起请求）。
-   * 路径 B：Cookie 里带非空 authorization；路径 A：Os_SSo_Sid + RMKEY 同时存在。
+   * 登录态校验：纯本地判断（不发起请求）。
+   *
+   * 网页版（yun.139.com/m/）登录成功后下发的是 `authorization` / `auth_token` /
+   * `ORCHES-I-ACCOUNT-ENCRYPT` 这一组；而 Android 端依赖的 `Os_SSo_Sid` + `RMKEY`
+   * 是 App 通道的字段，网页版经常一个都没有。旧实现只认后两个，导致真机日志里
+   * 「cookie 抓到 1724 字符」却仍判未登录。这里按「任一强标记存在即已登录」处理。
    */
   async checkLogin(cookie: string): Promise<boolean> {
     const text: string = cookie.trim();
     if (text.length === 0) {
       return false;
     }
-    if (C139Api.authorizationOfCookie(text).length > 0) {
-      return true;
+    // 顺序即优先级：前三个是网页版实际下发的，后两个兼容 App 通道
+    const markers: string[] = ['authorization', 'auth_token', 'ORCHES-I-ACCOUNT-ENCRYPT',
+      'Os_SSo_Sid', 'RMKEY'];
+    for (let i = 0; i < markers.length; i++) {
+      if (C139Api.cookieValue(text, markers[i]).length > 0) {
+        Log.info(`139 登录态命中字段：${markers[i]}`);
+        return true;
+      }
     }
-    const sid: string = C139Api.cookieValue(text, 'Os_SSo_Sid');
-    const rmkey: string = C139Api.cookieValue(text, 'RMKEY');
-    return sid.length > 0 && rmkey.length > 0;
+    Log.warn('139 登录态未识别：authorization / auth_token / ORCHES-I-ACCOUNT-ENCRYPT / Os_SSo_Sid 均为空');
+    return false;
   }
 
   /**

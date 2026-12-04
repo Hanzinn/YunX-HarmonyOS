@@ -73,12 +73,19 @@ export class LoginProfiles {
           DESKTOP_UA, ['UID=', 'CID='], '', '', '',
           '扫码或账号登录 115；需要 UID + CID 登录态。');
       case SharePlatform.XUNLEI:
+        // 迅雷要额外带「网页 deviceId + 网页 captcha」，否则 pan 接口回 captcha_invalid
+        // （表现为「接口错误 验证码无效」）。脚本返回 `token|x|deviceId|captcha`。
         return LoginProfiles.build('https://pan.xunlei.com/', ['https://pan.xunlei.com'],
-          DESKTOP_UA, [], LoginProfiles.localStorageScript('credentials_Xp6pAdwyJv9sQuoN'), 'access_token', '',
+          DESKTOP_UA, [], LoginProfiles.xunleiScript(), '', '',
           '迅雷的 access_token 存在网页 localStorage（credentials_*），登录完成后会自动读取。');
       case SharePlatform.C139:
+        // 不在这里声明必需 Cookie：139 网页版登录后下发的是
+        // authorization / auth_token / ORCHES-I-ACCOUNT-ENCRYPT 这一组，
+        // 而 Android 端依赖的 Os_SSo_Sid + RMKEY 在网页版经常一个都没有。
+        // 声明成必需会让「明明抓到了 1724 字符登录态」被判成未登录，
+        // 所以这里交给 C139ApiImpl.checkLogin() 按实际字段判定。
         return LoginProfiles.build('https://yun.139.com/m/#/login',
-          ['https://mail.10086.cn', 'https://yun.139.com'], DESKTOP_UA, ['Os_SSo_Sid='],
+          ['https://mail.10086.cn', 'https://yun.139.com'], DESKTOP_UA, [],
           '', '', '',
           '用移动账号登录和彩云；令牌分散在 mail.10086.cn 与 yun.139.com 两个域，会合并抓取。');
       case SharePlatform.GUANGYA:
@@ -109,15 +116,81 @@ export class LoginProfiles {
         return LoginProfiles.build('https://www.ctfile.com/p/login', ['https://www.ctfile.com'],
           DESKTOP_UA, [], '', '', '',
           '可选登录城通网盘账号；多数公开分享可免登录直接解析。');
+      case SharePlatform.FEIJIPAN:
+        return LoginProfiles.build('https://www.feijipan.com/', ['https://www.feijipan.com'],
+          DESKTOP_UA, [], '', '', '',
+          '小飞机网盘公开分享可免登录直接解析。');
+      case SharePlatform.WEIYUN:
+        return LoginProfiles.build('https://www.weiyun.com/', ['https://www.weiyun.com'],
+          DESKTOP_UA, ['p_skey='], '', '', '',
+          '使用 QQ / 微信登录腾讯微云，用于取分享直链。');
+      case SharePlatform.WOPAN:
+        return LoginProfiles.build('https://pan.wo.cn/', ['https://pan.wo.cn'],
+          DESKTOP_UA, [], '', '', '',
+          '登录联通云盘（沃盘）账号。');
+      case SharePlatform.PIKPAK:
+        return LoginProfiles.build('https://mypikpak.com/drive/', ['https://mypikpak.com'],
+          DESKTOP_UA, [], '', '', '',
+          '登录 PikPak 账号后可转存并获取分享直链。');
       default:
         return LoginProfiles.build('', [], DESKTOP_UA, [], '', '', '', '');
     }
+  }
+
+  /**
+   * 迅雷专用脚本：返回 `access_token|x|deviceId|x|captchaToken`。
+   *
+   * 为什么不能只取 access_token：网页版 token 必须配**网页** client_id + 网页 deviceId
+   * 走网页 captcha 通道，否则 pan 接口回 `captcha_invalid`（真机表现为「接口错误 验证码无效」）。
+   * deviceId 取自 localStorage 里的 credentials 对象或 `deviceid` Cookie；
+   * captcha 取自 `captcha_*`（网页自己维护，可能为空，空了就由客户端现签）。
+   */
+  static xunleiScript(): string {
+    return `(function(){try{` +
+      `var tok='',dev='',cap='';` +
+      `for(var i=0;i<window.localStorage.length;i++){` +
+      `var k=window.localStorage.key(i);if(!k){continue;}` +
+      `if(k.indexOf('credentials_')===0&&!tok){` +
+      `var v=window.localStorage.getItem(k)||'';` +
+      `try{var o=JSON.parse(v);` +
+      `if(o&&o.access_token){tok=String(o.access_token);dev=String(o.device_id||o.deviceId||'');` +
+      `cap=String(o.captcha_token||'');}}` +
+      `catch(e){if(v.length>40){tok=v;}}}}` +
+      `for(var j=0;j<window.localStorage.length;j++){` +
+      `var ck=window.localStorage.key(j);if(!ck){continue;}` +
+      `if(ck.indexOf('captcha_')===0){` +
+      `var cv=window.localStorage.getItem(ck)||'';` +
+      `try{var co=JSON.parse(cv);cap=String(co.captcha_token||co.token||'');}catch(e){cap=cv;}` +
+      `if(cap){break;}}}` +
+      `if(!dev){var m=document.cookie.match(/(?:^|;\\s*)deviceid=([^;]+)/);` +
+      `if(m){dev=decodeURIComponent(m[1]);}}` +
+      `if(dev.length!==32){` +
+      `var c=document.cookie.match(/(?:^|;\\s*)XLA_CI=([^;]+)/);` +
+      `if(c){var cid=decodeURIComponent(c[1]);if(cid.length===32){dev=cid;}}}` +
+      `if(!tok){return '';}` +
+      `return tok+'|x|'+dev+'|x|'+cap;` +
+      `}catch(e){return '';}})()`;
   }
 
   /** 生成取 localStorage 的脚本：返回字符串（取不到返回空串） */
   static localStorageScript(key: string): string {
     return `(function(){try{var v=window.localStorage.getItem('${key}');` +
       `if(v===null||v===undefined){return '';}return String(v);}catch(e){return '';}})()`;
+  }
+
+  /**
+   * 按前缀扫描 localStorage，返回第一个匹配键的值。
+   *
+   * 为什么不用固定 key：迅雷的 `credentials_<clientId>` 里的 clientId 会随网页版本变化
+   * （Android 端写死 `credentials_Xp6pAdwyJv9sQuoN`，网页一升级就抓不到，表现为
+   * 「明明登录了却显示未登录」）。这里改为扫全量键名，兼容任何 clientId。
+   */
+  static localStorageScanScript(prefix: string): string {
+    return `(function(){try{var p='${prefix}';var out='';` +
+      `for(var i=0;i<window.localStorage.length;i++){` +
+      `var k=window.localStorage.key(i);` +
+      `if(k&&k.indexOf(p)===0){var v=window.localStorage.getItem(k);` +
+      `if(v){out=String(v);break;}}}}catch(e){}return out;})()`;
   }
 
   private static build(url: string, domains: string[], userAgent: string, cookieKeys: string[],

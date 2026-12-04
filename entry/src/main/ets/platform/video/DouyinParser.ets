@@ -279,7 +279,21 @@ export class DouyinParser implements VideoParser {
             '纯 HTTP 拿到的是 byted_acrawler 挑战页（需要 Web 组件跑 JS 才能出数据），' +
             '请改用带 Web 组件的解析路径');
         }
-        return DouyinParser.extractItem(routerJson, page.id);
+        try {
+          return DouyinParser.extractItem(routerJson, page.id);
+        } catch (extractErr) {
+          // 若 _ROUTER_DATA 缺 videoInfoRes 但带出了 itemId，尝试用 iteminfo 接口兜底一次
+          const emsg: string = (extractErr as Error).message;
+          const idMatch: RegExpExecArray | null = /itemId=(\d{10,})/.exec(emsg);
+          const resolvedId: string = idMatch !== null && idMatch.length > 1 ? idMatch[1] : page.id;
+          if (resolvedId.length > 0) {
+            const fallbackItem: DyAwemeItem | null = await this.fetchItemInfo(resolvedId, headers);
+            if (fallbackItem !== null) {
+              return fallbackItem;
+            }
+          }
+          throw extractErr as Error;
+        }
       } catch (e) {
         const err: Error = e as Error;
         lastError = err;
@@ -318,6 +332,26 @@ export class DouyinParser implements VideoParser {
     return new DouyinPage(link.url, html, '');
   }
 
+  /** 用 iesdouyin iteminfo 接口兜底获取作品详情 */
+  private async fetchItemInfo(itemId: string, headers: Record<string, string>): Promise<DyAwemeItem | null> {
+    try {
+      const url: string = `https://www.iesdouyin.com/web/api/v2/aweme/iteminfo/?item_ids=${encodeURIComponent(itemId)}`;
+      const res: HttpResponse = await HttpClient.send(HttpRequest.get(url, headers));
+      if (!res.ok() || res.text.length === 0) {
+        return null;
+      }
+      const parsed: DyVideoInfoRes = JSON.parse(res.text) as DyVideoInfoRes;
+      const list: DyAwemeItem[] | null | undefined = parsed.item_list !== undefined && parsed.item_list !== null
+        ? parsed.item_list : parsed.itemList;
+      if (list !== undefined && list !== null && list.length > 0) {
+        return list[0];
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   /**
    * 从 `window._ROUTER_DATA` 里取出作品对象。
    *
@@ -330,9 +364,23 @@ export class DouyinParser implements VideoParser {
     if (loaderText.length === 0) {
       throw new DouyinDataError('抖音分享页缺少 loaderData');
     }
-    const pageText: string = DouyinJsonReader.memberValue(loaderText, ['video_(id)/page', 'note_(id)/page']);
+    let pageText: string = DouyinJsonReader.memberValue(
+      loaderText, ['video_(id)/page', 'note_(id)/page', 'slides_(id)/page']);
     if (pageText.length === 0) {
-      throw new DouyinDataError('抖音分享页缺少 video_(id)/page / note_(id)/page');
+      // 兜底：遍历 loaderData 下所有成员，找包含 videoInfoRes / video_info_res 的页面对象
+      const members: DouyinJsonMember[] = DouyinJsonReader.members(loaderText);
+      const keys: string[] = [];
+      for (let i = 0; i < members.length; i++) {
+        const m: DouyinJsonMember = members[i];
+        keys.push(m.key);
+        if (m.value.indexOf('"videoInfoRes"') >= 0 || m.value.indexOf('"video_info_res"') >= 0) {
+          pageText = m.value;
+          break;
+        }
+      }
+      if (pageText.length === 0) {
+        throw new DouyinDataError(`抖音分享页缺少 video_(id)/page / note_(id)/page（keys=[${keys.join(',')}]）`);
+      }
     }
     const page: DyLoaderPage | null = DouyinParser.asLoaderPage(pageText);
     if (page === null) {
@@ -548,7 +596,7 @@ export class DouyinParser implements VideoParser {
     if (m === null || m.length < 2) {
       return '';
     }
-    return m[1].trim();
+    return `ttwid=${m[1].trim()}`;
   }
 
   // ------------------------------------------------------------------ 工具
@@ -885,7 +933,11 @@ class DouyinJsonReader {
   }
 
   private static decodeKey(raw: string): string {
-    return raw.split('\\"').join('"');
+    return raw
+      .split('\\"').join('"')
+      .split('\\/').join('/')
+      .split('\\u002F').join('/')
+      .split('\\u002f').join('/');
   }
 
   private static isSpace(ch: string): boolean {

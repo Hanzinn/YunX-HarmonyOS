@@ -113,6 +113,29 @@ export class ShareLinkParser {
     if (/(?:ctfile\.(?:com|net)|pipipan\.com)\/(?:f|d|dir)\/[A-Za-z0-9_-]+/i.test(url)) {
       return new ParsedShare(url, ShareLinkParser.pwdOf(url, input), SharePlatform.CTFILE, url);
     }
+    m = /(?:feijipan\.com|feijix\.com)\/s\/([A-Za-z0-9_-]+)/i.exec(url);
+    if (m !== null) {
+      return new ParsedShare(m[1], ShareLinkParser.pwdOf(url, input), SharePlatform.FEIJIPAN, url);
+    }
+    m = /share\.weiyun\.com\/([A-Za-z0-9_-]+)/i.exec(url);
+    if (m !== null) {
+      return new ParsedShare(m[1], ShareLinkParser.pwdOf(url, input), SharePlatform.WEIYUN, url);
+    }
+    m = /pan\.wo\.cn\/s\/([A-Za-z0-9_-]+)/i.exec(url);
+    if (m !== null) {
+      return new ParsedShare(m[1], ShareLinkParser.pwdOf(url, input), SharePlatform.WOPAN, url);
+    }
+    m = /mypikpak\.(?:com|net)\/s\/([A-Za-z0-9_-]+)/i.exec(url);
+    if (m !== null) {
+      return new ParsedShare(m[1], ShareLinkParser.pwdOf(url, input), SharePlatform.PIKPAK, url);
+    }
+    if (/^(?:webdav|dav):\/\//i.test(url)) {
+      const httpUrl = url.replace(/^webdav:\/\//i, 'https://').replace(/^dav:\/\//i, 'http://');
+      return new ParsedShare(httpUrl, '', SharePlatform.WEBDAV, httpUrl);
+    }
+    if (/迅雷/.test(input) && /#[A-Za-z0-9_=-]{6,}#|口令|提取码/.test(input)) {
+      return new ParsedShare(input.trim(), ShareLinkParser.pwdOf('', input), SharePlatform.XUNLEI, '');
+    }
     return null;
   }
 

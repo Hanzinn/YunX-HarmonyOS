@@ -20,6 +20,7 @@ import { PlatformRegistry } from '../platform/PlatformRegistry';
 import { VideoRegistry } from '../platform/video/VideoRegistry';
 import { LoginSheet } from './LoginSheet';
 import { DouyinWebSheet } from './DouyinWebSheet';
+import { XunleiShareSheet } from './XunleiShareSheet';
 
 class DirRef {
   id: string = '';
@@ -39,7 +40,9 @@ export struct ResolveView {
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
   @StorageProp('sys_nav_bar_height') navBarH: number = 20;
   @StorageProp('downloadTick') downloadTick: number = 0;
+  @StorageProp('foregroundTick') @Watch('onForegroundTick') fgTick: number = 0;
   @StorageLink('accountVersion') accountVersion: number = 0;
+  private lastAutoClipText: string = '';
   @State input: string = '';
   @State busy: boolean = false;
   /** 状态文案只用于内部判断；对外一律走 toast，不再占用页面布局 */
@@ -63,6 +66,10 @@ export struct ResolveView {
   /** 抖音网页辅助解析弹窗 */
   @State showDouyinWeb: boolean = false;
   @State douyinWebUrl: string = '';
+  /** 迅雷网页模式兜底（接口路线被 captcha 签名轮换挡住） */
+  @State showXunleiWeb: boolean = false;
+  @State xunleiWebUrl: string = '';
+  @State xunleiWebShareId: string = '';
 
   aboutToAppear(): void {
     this.autoDetectClipboard();
@@ -99,7 +106,7 @@ export struct ResolveView {
     .width('100%')
     .height('100%')
     // 一个组件只能挂一个 bindSheet，弹窗靠 sheetBuilder 内部分流
-    .bindSheet(this.showFiles || this.showLogin || this.showBookmarks || this.showDouyinWeb, this.sheetBuilder(), {
+    .bindSheet(this.showFiles || this.showLogin || this.showBookmarks || this.showDouyinWeb || this.showXunleiWeb, this.sheetBuilder(), {
       height: (this.showFiles || this.showBookmarks) ? SheetSize.MEDIUM : SheetSize.LARGE,
       showClose: false,
       dragBar: true,
@@ -109,6 +116,7 @@ export struct ResolveView {
         this.showLogin = false;
         this.showBookmarks = false;
         this.showDouyinWeb = false;
+        this.showXunleiWeb = false;
         this.clearInputFocus();
       }
     })
@@ -122,6 +130,8 @@ export struct ResolveView {
       this.bookmarksSheet()
     } else if (this.showDouyinWeb) {
       this.douyinWebSheetBuilder()
+    } else if (this.showXunleiWeb) {
+      this.xunleiWebSheetBuilder()
     } else {
       this.filesSheet()
     }
@@ -140,6 +150,27 @@ export struct ResolveView {
       },
       onClose: () => {
         this.showDouyinWeb = false;
+      }
+    })
+  }
+
+  @Builder
+  xunleiWebSheetBuilder() {
+    XunleiShareSheet({
+      targetUrl: this.xunleiWebUrl,
+      shareId: this.xunleiWebShareId,
+      onFiles: (detail: ShareDetail) => {
+        this.detail = detail;
+        this.files = detail.files;
+        this.dirStack = [];
+        this.parsed = null;
+        this.showXunleiWeb = false;
+        this.showFiles = true;
+        this.statusText = '';
+        this.toast(`迅雷网页模式：读到 ${detail.files.length} 项`);
+      },
+      onClose: () => {
+        this.showXunleiWeb = false;
       }
     })
   }
@@ -848,24 +879,24 @@ export struct ResolveView {
 
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(PlatformRegistry.allPlatforms(), (p: SharePlatform) => {
-          Row({ space: 6 }) {
+          Row({ space: 5 }) {
             Image(platformLogo(p))
-              .width(18)
-              .height(18)
-              .borderRadius(5)
+              .width(14)
+              .height(14)
+              .borderRadius(4)
             Text(platformDisplayName(p))
-              .fontSize(Type.sub)
+              .fontSize(Type.cap)
               .fontColor(AppTheme.textPrimary(this.isDark))
             if (SettingsStore.get().getCookie(p).length > 0) {
               SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
-                .fontSize(13)
+                .fontSize(10)
                 .fontColor([$r('app.color.success')])
             }
           }
-          .padding({ left: 10, right: 12, top: 8, bottom: 8 })
-          .margin({ right: 8, bottom: 8 })
+          .padding({ left: 8, right: 10, top: 5, bottom: 5 })
+          .margin({ right: 6, bottom: 6 })
           .backgroundColor(AppTheme.cardBg(this.isDark))
-          .borderRadius(16)
+          .borderRadius(12)
           .border({
             width: 1,
             color: SettingsStore.get().getCookie(p).length > 0
@@ -993,24 +1024,44 @@ export struct ResolveView {
     }
   }
 
+  onForegroundTick(): void {
+    this.autoDetectClipboard();
+  }
+
   private async autoDetectClipboard(): Promise<void> {
     if (!SettingsStore.get().clipboardDetect) {
       return;
     }
     try {
+      const granted: boolean = await this.ensurePasteboardPermission();
+      if (!granted) {
+        return;
+      }
       const board = pasteboard.getSystemPasteboard();
       const data = await board.getData();
       const text = data.getPrimaryText();
       if (text === undefined || text.length === 0) {
         return;
       }
-      const p = ShareLinkParser.parse(text);
-      if (p === null) {
+      if (text === this.lastAutoClipText || text === this.input) {
         return;
       }
-      this.input = text;
-      this.detect(text);
-      this.toast(`已从剪贴板识别到${platformDisplayName(p.platform)}链接`);
+      const p = ShareLinkParser.parse(text);
+      if (p !== null) {
+        this.lastAutoClipText = text;
+        this.input = text;
+        this.detect(text);
+        this.toast(`已从剪贴板识别到${platformDisplayName(p.platform)}链接`);
+        return;
+      }
+      const videoUrl: string = ShareLinkParser.extractUrl(text);
+      const vp = VideoRegistry.parserFor(videoUrl.length > 0 ? videoUrl : text);
+      if (vp !== null) {
+        this.lastAutoClipText = text;
+        this.input = text;
+        this.recognized = '已识别：视频/图集分享';
+        this.toast('已从剪贴板识别到视频/图集链接');
+      }
     } catch (e) {
     }
   }
@@ -1067,8 +1118,11 @@ export struct ResolveView {
       Log.err('解析失败', err);
       const targetUrl = ShareLinkParser.extractUrl(this.input);
       if ((targetUrl.indexOf('douyin.com') >= 0 || targetUrl.indexOf('iesdouyin.com') >= 0) &&
-        err.message.indexOf('_ROUTER_DATA') >= 0) {
-        this.douyinWebUrl = targetUrl;
+        (err.message.indexOf('_ROUTER_DATA') >= 0 || err.message.indexOf('videoInfoRes') >= 0 ||
+          err.message.indexOf('没有返回作品数据') >= 0 || err.message.indexOf('缺少') >= 0)) {
+        const idMatch: RegExpExecArray | null = /itemId=(\d{10,})/.exec(err.message);
+        this.douyinWebUrl = (idMatch !== null && idMatch.length > 1)
+          ? `https://www.douyin.com/video/${idMatch[1]}` : targetUrl;
         this.showDouyinWeb = true;
         this.statusText = '纯 HTTP 受限，已切换网页辅助解析';
         this.statusIsError = false;
@@ -1115,6 +1169,16 @@ export struct ResolveView {
       if (msg.indexOf('登录') >= 0) {
         this.loginPlatform = share.platform;
         this.needLogin = true;
+      }
+      // 迅雷的验证码签名被服务端轮换后，接口路线（含匿名）一律 captcha_invalid。
+      // 这时改用 ArkWeb 打开官方分享页，从 Nuxt SSR 状态里读文件列表。
+      if (share.platform === SharePlatform.XUNLEI &&
+        (msg.indexOf('验证码') >= 0 || msg.indexOf('captcha') >= 0)) {
+        this.xunleiWebShareId = share.effectiveShareId();
+        this.xunleiWebUrl = `https://pan.xunlei.com/s/${this.xunleiWebShareId}` +
+          (share.pwd.length > 0 ? `?pwd=${encodeURIComponent(share.pwd)}` : '');
+        this.showXunleiWeb = true;
+        Log.info(`迅雷接口路线不可用，改用网页模式：${this.xunleiWebUrl}`);
       }
       this.statusText = msg;
       this.statusIsError = true;
@@ -1194,8 +1258,19 @@ export struct ResolveView {
       this.statusText = '';
     } catch (e) {
       const err = e as Error;
-      this.statusText = `获取下载直链失败：${err.message}`;
-      this.statusIsError = true;
+      Log.warn(`取直链失败（${this.detail.platform}）：${err.message}`);
+      if (this.detail.platform === SharePlatform.XUNLEI &&
+        (err.message.indexOf('400') >= 0 || err.message.indexOf('验证码') >= 0 ||
+          err.message.indexOf('captcha') >= 0 || err.message.indexOf('转存') >= 0)) {
+        this.xunleiWebShareId = this.detail.shareId;
+        this.xunleiWebUrl = `https://pan.xunlei.com/s/${this.detail.shareId}`;
+        this.showFiles = false;
+        this.showXunleiWeb = true;
+        this.toast('迅雷直链接口受限，已为您打开网页版可直接下载');
+      } else {
+        this.statusText = `获取下载直链失败：${err.message}`;
+        this.statusIsError = true;
+      }
     } finally {
       this.busy = false;
     }
@@ -1227,8 +1302,19 @@ export struct ResolveView {
       this.statusText = '';
     } catch (e) {
       const err = e as Error;
-      this.statusText = `获取下载直链失败：${err.message}`;
-      this.statusIsError = true;
+      Log.warn(`取直链失败（${this.detail.platform}）：${err.message}`);
+      if (this.detail.platform === SharePlatform.XUNLEI &&
+        (err.message.indexOf('400') >= 0 || err.message.indexOf('验证码') >= 0 ||
+          err.message.indexOf('captcha') >= 0 || err.message.indexOf('转存') >= 0)) {
+        this.xunleiWebShareId = this.detail.shareId;
+        this.xunleiWebUrl = `https://pan.xunlei.com/s/${this.detail.shareId}`;
+        this.showFiles = false;
+        this.showXunleiWeb = true;
+        this.toast('迅雷直链接口受限，已为您打开网页版可直接下载');
+      } else {
+        this.statusText = `获取下载直链失败：${err.message}`;
+        this.statusIsError = true;
+      }
     } finally {
       this.busy = false;
     }

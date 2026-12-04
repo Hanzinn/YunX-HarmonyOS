@@ -7,7 +7,9 @@
  * 距底部 max(16, 小横条高度 + 8)。
  */
 
+import { common } from '@kit.AbilityKit';
 import { DownloadEngine } from '../download/DownloadEngine';
+import { SettingsStore } from '../common/SettingsStore';
 import { DownloadView } from '../view/DownloadView';
 import { ResolveView } from '../view/ResolveView';
 import { ProfileView } from '../view/ProfileView';
@@ -23,6 +25,7 @@ struct Index {
 
   aboutToAppear(): void {
     DownloadEngine.get().load();
+    SettingsStore.get().ensurePublicDownloadDir(getContext(this) as common.UIAbilityContext);
   }
 
   build() {

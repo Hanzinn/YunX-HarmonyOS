@@ -136,13 +136,17 @@ export struct ProfileView {
 
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16, right: 16 })
 
-      // 第二层：网盘平台统计
-      this.statRow('网盘平台', this.netdiskCount, PlatformRegistry.allPlatforms().length, '已登录')
-
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16, right: 16 })
-
-      // 第三层：视频平台统计
-      this.statRow('视频平台', this.videoCount, this.videoPlatforms().length, '已设置')
+      // 第二层：网盘 + 视频平台合并同一行（名称 + 进度条 + x/x）
+      Row({ space: 12 }) {
+        this.compactStat('网盘', this.netdiskCount, PlatformRegistry.allPlatforms().length)
+        Divider()
+          .vertical(true)
+          .height(14)
+          .color(AppTheme.divider(this.isDark))
+        this.compactStat('视频', this.videoCount, this.videoPlatforms().length)
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 10, bottom: 10 })
     }
     .width('100%')
     .backgroundColor(AppTheme.cardBg(this.isDark))
@@ -152,37 +156,35 @@ export struct ProfileView {
     .clip(true)
   }
 
-  /** 统计行：紧凑字体 + 已登录/总数 + 细进度条 */
+  /** 紧凑统计项：名称 + 进度条 + x/x */
   @Builder
-  statRow(label: string, done: number, total: number, unit: string) {
-    Row({ space: 10 }) {
+  compactStat(label: string, done: number, total: number) {
+    Row({ space: 8 }) {
       Text(label)
-        .fontSize(Type.sub)
-        .fontColor(AppTheme.textPrimary(this.isDark))
-        .layoutWeight(1)
-
-      Text(`${done} / ${total} ${unit}`)
         .fontSize(Type.cap)
-        .fontColor(done > 0 ? $r('app.color.success') : AppTheme.textSecondary(this.isDark))
+        .fontColor(AppTheme.textSecondary(this.isDark))
 
-      // 细进度条，直观看出登录了几个
       Stack({ alignContent: Alignment.Start }) {
         Row()
           .width('100%')
-          .height(4)
+          .height(6)
           .backgroundColor(AppTheme.divider(this.isDark))
-          .borderRadius(2)
+          .borderRadius(3)
         Row()
           .width(total > 0 ? `${Math.round(done / total * 100)}%` : '0%')
-          .height(4)
+          .height(6)
           .backgroundColor($r('app.color.brand_primary'))
-          .borderRadius(2)
+          .borderRadius(3)
       }
-      .width(44)
-      .height(4)
+      .width(36)
+      .height(6)
+
+      Text(`${done}/${total}`)
+        .fontSize(Type.cap)
+        .fontWeight(Weight.medium)
+        .fontColor(done > 0 ? $r('app.color.success') : AppTheme.textPrimary(this.isDark))
     }
-    .width('100%')
-    .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+    .layoutWeight(1)
   }
 
   /** 个人云盘 / 设置 / 调试日志 / 关于 */

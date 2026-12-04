@@ -10,6 +10,7 @@ import { PersonalDriveApi } from './PersonalDriveApi';
 import { QuarkApi } from './QuarkApiImpl';
 import { UcApi } from './UcApiImpl';
 import { XunleiApi } from './XunleiApiImpl';
+import { WebDavApi } from './WebDavApiImpl';
 
 export class PersonalDriveRegistry {
   static apiFor(platform: SharePlatform): PersonalDriveApi | null {
@@ -24,6 +25,8 @@ export class PersonalDriveRegistry {
         return new Pan123Api();
       case SharePlatform.XUNLEI:
         return new XunleiApi();
+      case SharePlatform.WEBDAV:
+        return new WebDavApi();
       default:
         return null;
     }
@@ -35,7 +38,8 @@ export class PersonalDriveRegistry {
       SharePlatform.UC,
       SharePlatform.BAIDU,
       SharePlatform.PAN123,
-      SharePlatform.XUNLEI
+      SharePlatform.XUNLEI,
+      SharePlatform.WEBDAV
     ];
   }
 }

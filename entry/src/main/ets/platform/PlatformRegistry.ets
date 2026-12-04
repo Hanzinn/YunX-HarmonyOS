@@ -23,6 +23,11 @@ import { GitHubApi } from './GitHubApiImpl';
 import { AliyunApi } from './AliyunApiImpl';
 import { TianyiApi } from './TianyiApiImpl';
 import { CtfileApi } from './CtfileApiImpl';
+import { FeijipanApi } from './FeijipanApiImpl';
+import { WeiyunApi } from './WeiyunApiImpl';
+import { WopanApi } from './WopanApiImpl';
+import { PikpakApi } from './PikpakApiImpl';
+import { WebDavApi } from './WebDavApiImpl';
 
 export class PlatformRegistry {
   /** 取平台实现；未移植的平台返回 null，由 UI 给出「暂未支持」提示 */
@@ -56,6 +61,16 @@ export class PlatformRegistry {
         return new TianyiApi();
       case SharePlatform.CTFILE:
         return new CtfileApi();
+      case SharePlatform.FEIJIPAN:
+        return new FeijipanApi();
+      case SharePlatform.WEIYUN:
+        return new WeiyunApi();
+      case SharePlatform.WOPAN:
+        return new WopanApi();
+      case SharePlatform.PIKPAK:
+        return new PikpakApi();
+      case SharePlatform.WEBDAV:
+        return new WebDavApi();
       default:
         return null;
     }
@@ -77,7 +92,11 @@ export class PlatformRegistry {
       SharePlatform.GITHUB,
       SharePlatform.ALIYUN,
       SharePlatform.TIANYI,
-      SharePlatform.CTFILE
+      SharePlatform.CTFILE,
+      SharePlatform.FEIJIPAN,
+      SharePlatform.WEIYUN,
+      SharePlatform.WOPAN,
+      SharePlatform.PIKPAK
     ];
   }
 
