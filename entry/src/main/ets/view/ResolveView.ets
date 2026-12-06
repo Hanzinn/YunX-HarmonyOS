@@ -44,6 +44,7 @@ export struct ResolveView {
   @StorageLink('accountVersion') accountVersion: number = 0;
   private lastAutoClipText: string = '';
   @State input: string = '';
+  @State pwdInput: string = '';
   @State busy: boolean = false;
   /** 状态文案只用于内部判断；对外一律走 toast，不再占用页面布局 */
   @State @Watch('onStatusChange') statusText: string = '';
@@ -329,59 +330,69 @@ export struct ResolveView {
         })
 
       Row({ space: 8 }) {
-        Button() {
-          Row({ space: 4 }) {
-            SymbolGlyph($r('sys.symbol.doc_text'))
-              .fontSize(Type.sub)
-              .fontColor([AppTheme.textPrimary(this.isDark)])
-            Text('粘贴')
-              .fontSize(Type.sub)
-              .fontColor(AppTheme.textPrimary(this.isDark))
-          }
-        }
-        .height(40)
-        .padding({ left: 14, right: 14 })
-        .backgroundColor(AppTheme.chipBg(this.isDark))
-        .borderRadius(12)
-        .onClick(() => {
-          this.pasteFromClipboard();
-        })
+        Button('粘贴')
+          .fontSize(Type.sub)
+          .width(58)
+          .height(40)
+          .padding(0)
+          .backgroundColor(AppTheme.chipBg(this.isDark))
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .borderRadius(12)
+          .onClick(() => {
+            this.pasteFromClipboard();
+          })
 
         Button('清空')
           .fontSize(Type.sub)
+          .width(58)
           .height(40)
-          .padding({ left: 14, right: 14 })
-          .enabled(this.input.length > 0 && !this.busy)
+          .padding(0)
           .backgroundColor(AppTheme.chipBg(this.isDark))
-          .fontColor(this.input.length > 0 ? AppTheme.textSecondary(this.isDark) : AppTheme.divider(this.isDark))
+          .fontColor(this.input.length > 0 ? AppTheme.textPrimary(this.isDark) : AppTheme.textSecondary(this.isDark))
           .borderRadius(12)
           .onClick(() => {
-            this.reset();
+            if (!this.busy && (this.input.length > 0 || this.pwdInput.length > 0)) {
+              this.reset();
+            }
+          })
+
+        TextInput({ text: this.pwdInput, placeholder: '提取码' })
+          .height(40)
+          .layoutWeight(1)
+          .backgroundColor(AppTheme.inputBg(this.isDark))
+          .borderRadius(12)
+          .border({ width: 1, color: AppTheme.divider(this.isDark) })
+          .fontSize(Type.sub)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .placeholderColor(AppTheme.textSecondary(this.isDark))
+          .padding({ left: 10, right: 10 })
+          .onChange((v: string) => {
+            this.pwdInput = v;
           })
 
         Button() {
-          Row({ space: 6 }) {
+          Row({ space: 4 }) {
             if (this.busy) {
               LoadingProgress()
-                .width(16)
-                .height(16)
+                .width(15)
+                .height(15)
                 .color(Color.White)
             } else {
               SymbolGlyph($r('sys.symbol.magnifyingglass'))
                 .fontSize(Type.sub)
                 .fontColor([Color.White])
             }
-            Text(this.busy ? '解析中…' : '解析')
-              .fontSize(Type.body)
+            Text(this.busy ? '解析中' : '解析')
+              .fontSize(Type.sub)
               .fontWeight(Weight.medium)
               .fontColor(Color.White)
           }
         }
+        .width(82)
         .height(40)
         .enabled(!this.busy && this.input.length > 0)
         .backgroundColor($r('app.color.brand_primary'))
         .borderRadius(12)
-        .layoutWeight(1)
         .onClick(() => {
           this.doParse();
         })
@@ -976,6 +987,7 @@ export struct ResolveView {
 
   private reset(): void {
     this.input = '';
+    this.pwdInput = '';
     this.recognized = '';
     this.parsed = null;
     this.detail = null;
@@ -993,9 +1005,11 @@ export struct ResolveView {
     if (p === null) {
       this.recognized = '';
       this.parsed = null;
+      this.pwdInput = '';
       return;
     }
     this.parsed = p;
+    this.pwdInput = p.pwd;
     const pwd = p.pwd.length > 0 ? `，提取码 ${p.pwd}` : '';
     this.recognized = `已识别：${platformDisplayName(p.platform)}${pwd}`;
   }
@@ -1091,6 +1105,7 @@ export struct ResolveView {
     try {
       const share = ShareLinkParser.parse(this.input);
       if (share !== null) {
+        share.pwd = this.pwdInput.trim();
         await this.openShare(share);
         return;
       }

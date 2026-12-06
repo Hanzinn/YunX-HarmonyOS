@@ -253,14 +253,16 @@ export class DownloadEngine {
     const settings = SettingsStore.get();
     const task = new DownloadTask();
     task.id = `t${Date.now()}_${Math.floor(Math.random() * 100000)}`;
-    task.name = fileName.length > 0 ? fileName : entry.name;
+    const rawName = fileName.length > 0 ? fileName : entry.name;
+    const uniqueName = this.uniqueFileName(rawName, settings.saveDir);
+    task.name = uniqueName;
     task.url = entry.url;
     task.headers = entry.headers;
     task.totalSize = entry.size;
     task.chunkSize = settings.chunkSize;
     task.status = TaskStatus.QUEUED;
     task.createdAt = Date.now();
-    task.savePath = `${settings.saveDir}/${DownloadEngine.safeName(task.name)}`;
+    task.savePath = `${settings.saveDir}/${uniqueName}`;
     // 分片规划留空，交给 start() 统一 plan()：这里先塞一个占位分片会让 start() 误判
     // 「已经规划过」，于是永远只发一条整包请求（不分片、不可续传、进度只有一个点）。
     task.chunks = [];
@@ -271,6 +273,39 @@ export class DownloadEngine {
     this.persist();
     this.touch();
     return task;
+  }
+
+  /** 同名文件自动追加 `(1)`、`(2)` 序号（同时避开任务列表与磁盘已有文件） */
+  private uniqueFileName(rawName: string, dir: string): string {
+    const base = DownloadEngine.safeName(rawName);
+    const dot = base.lastIndexOf('.');
+    const stem = dot > 0 ? base.substring(0, dot) : base;
+    const ext = dot > 0 ? base.substring(dot) : '';
+    let candidate = base;
+    let index = 1;
+    while (this.nameTaken(candidate, dir)) {
+      candidate = `${stem}(${index})${ext}`;
+      index++;
+    }
+    return candidate;
+  }
+
+  private nameTaken(name: string, dir: string): boolean {
+    for (let i = 0; i < this.tasks.length; i++) {
+      if (this.tasks[i].name === name) {
+        return true;
+      }
+    }
+    if (dir.length > 0) {
+      try {
+        if (fs.accessSync(`${dir}/${name}`)) {
+          return true;
+        }
+      } catch (e) {
+        // 不存在
+      }
+    }
+    return false;
   }
 
   /**
