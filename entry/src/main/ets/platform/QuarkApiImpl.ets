@@ -157,8 +157,9 @@ export class QuarkApi implements NetdiskApi, PersonalDriveApi {
   /** 分页上限，防异常死循环（与原实现一致） */
   private static readonly MAX_PAGE: number = 100;
 
-  /** 从 Set-Cookie 里抠游客态 __pugs（多份 Set-Cookie 被拼成一段时也能命中） */
+  /** 从 Set-Cookie 里抠游客态 __pugs / __puus（多份 Set-Cookie 被拼成一段时也能命中） */
   private static readonly PUGS_RE: RegExp = new RegExp('__pugs=([^;,\\s"\\]]+)');
+  private static readonly PUUS_RE: RegExp = new RegExp('__puus=([^;,\\s"\\]]+)');
 
   // ---------- 实例状态 ----------
 
@@ -330,13 +331,10 @@ export class QuarkApi implements NetdiskApi, PersonalDriveApi {
     const dlHeaders: Record<string, string> = {};
     dlHeaders['User-Agent'] = QuarkApi.API_USER_AGENT;
     dlHeaders['Referer'] = QuarkApi.DOWNLOAD_REFERER;
-    if (isGuest) {
-      const pugs: string = QuarkApi.pugsFromSetCookie(QuarkApi.str(res.headers['set-cookie']));
-      if (pugs.length > 0) {
-        dlHeaders['Cookie'] = pugs;
-      }
-    } else {
-      dlHeaders['Cookie'] = credential;
+    const setCookieRaw: string = QuarkApi.str(res.headers['set-cookie']);
+    const mergedCookie: string = QuarkApi.mergeDownloadCookie(credential, setCookieRaw);
+    if (mergedCookie.length > 0) {
+      dlHeaders['Cookie'] = mergedCookie;
     }
 
     const size: number = item.size === undefined ? -1 : item.size;
@@ -512,6 +510,26 @@ export class QuarkApi implements NetdiskApi, PersonalDriveApi {
     return message.length > 0 ? `夸克网盘：${message}` : '获取下载链接失败';
   }
 
+  /** 合并账号 Cookie 与下载接口下发的 __pugs / __puus（Set-Cookie 优先级更高） */
+  private static mergeDownloadCookie(baseCookie: string, setCookie: string): string {
+    const parts: string[] = [];
+    const trimmedBase: string = baseCookie.trim();
+    if (trimmedBase.length > 0) {
+      parts.push(trimmedBase);
+    }
+    if (setCookie.length > 0) {
+      const pugsM: RegExpExecArray | null = QuarkApi.PUGS_RE.exec(setCookie);
+      if (pugsM !== null && trimmedBase.indexOf(`__pugs=${pugsM[1]}`) < 0) {
+        parts.push(`__pugs=${pugsM[1]}`);
+      }
+      const puusM: RegExpExecArray | null = QuarkApi.PUUS_RE.exec(setCookie);
+      if (puusM !== null && trimmedBase.indexOf(`__puus=${puusM[1]}`) < 0) {
+        parts.push(`__puus=${puusM[1]}`);
+      }
+    }
+    return parts.join('; ');
+  }
+
   /** 从响应 Set-Cookie 里取出游客态令牌，返回可直接当 Cookie 头用的 `__pugs=值`；没有则空串 */
   private static pugsFromSetCookie(setCookie: string): string {
     if (setCookie.length === 0) {
@@ -652,10 +670,11 @@ export class QuarkApi implements NetdiskApi, PersonalDriveApi {
     entry.name = QuarkApi.str(item.file_name);
     entry.url = url;
     entry.size = QuarkApi.num(item.size);
+    const mergedCookie = QuarkApi.mergeDownloadCookie(cookie, QuarkApi.str(res.headers['set-cookie']));
     entry.headers = {
       'User-Agent': QuarkApi.API_USER_AGENT,
       'Referer': QuarkApi.DOWNLOAD_REFERER,
-      'Cookie': cookie
+      'Cookie': mergedCookie
     };
     return entry;
   }

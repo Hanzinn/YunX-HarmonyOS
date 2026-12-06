@@ -642,6 +642,18 @@ export class DownloadEngine {
         const got = body === undefined || body === null ? 0 : body.byteLength;
         const cost: number = Date.now() - startedAt;
         Log.info(`[DL] 头探测 ${item.name} → HTTP ${code} bytes=${got} cost=${cost}ms`);
+        if (i === 0 && code >= 400 && got > 0 && got <= 1024) {
+          try {
+            const bytes = new Uint8Array(body);
+            let txt = '';
+            for (let b = 0; b < bytes.length; b++) {
+              const ch = bytes[b];
+              txt += (ch >= 32 && ch < 127) ? String.fromCharCode(ch) : ' ';
+            }
+            Log.warn(`[DL] 探测响应体(${code}): ${txt.trim()}`);
+          } catch (e) {
+          }
+        }
         if ((code === 200 || code === 206) && got > 0) {
           task.headers = item.headers;
           task.variant = item.name;

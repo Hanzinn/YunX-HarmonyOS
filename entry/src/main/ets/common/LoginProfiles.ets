@@ -58,7 +58,7 @@ export class LoginProfiles {
     switch (platform) {
       case SharePlatform.QUARK:
         return LoginProfiles.build('https://pan.quark.cn/?fr=pc&platform=pc',
-          ['https://pan.quark.cn'], QUARK_LOGIN_UA, ['__pus=', '__puus='],
+          ['https://pan.quark.cn', 'https://drive-pc.quark.cn', 'https://quark.cn'], QUARK_LOGIN_UA, ['__pus=', '__puus='],
           '', '', '',
           '用夸克账号扫码或手机号登录；登录成功后会自动读取登录态。');
       case SharePlatform.UC:
