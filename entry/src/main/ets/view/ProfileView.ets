@@ -140,7 +140,7 @@ export struct ProfileView {
       Row({ space: 12 }) {
         Row({ space: 8 }) {
           Text('网盘')
-            .fontSize(Type.cap)
+            .fontSize(Type.sub)
             .fontColor(AppTheme.textSecondary(this.isDark))
 
           Stack({ alignContent: Alignment.Start }) {
@@ -163,7 +163,7 @@ export struct ProfileView {
           .clip(true)
 
           Text(`${this.netdiskCount}/${PlatformRegistry.allPlatforms().length}`)
-            .fontSize(Type.cap)
+            .fontSize(Type.sub)
             .fontWeight(Weight.medium)
             .fontColor(this.netdiskCount > 0 ? $r('app.color.success') : AppTheme.textPrimary(this.isDark))
         }
@@ -176,7 +176,7 @@ export struct ProfileView {
 
         Row({ space: 8 }) {
           Text('视频')
-            .fontSize(Type.cap)
+            .fontSize(Type.sub)
             .fontColor(AppTheme.textSecondary(this.isDark))
 
           Stack({ alignContent: Alignment.Start }) {
@@ -199,7 +199,7 @@ export struct ProfileView {
           .clip(true)
 
           Text(`${this.videoCount}/${this.videoPlatforms().length}`)
-            .fontSize(Type.cap)
+            .fontSize(Type.sub)
             .fontWeight(Weight.medium)
             .fontColor(this.videoCount > 0 ? $r('app.color.success') : AppTheme.textPrimary(this.isDark))
         }

@@ -332,32 +332,36 @@ export struct DownloadView {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Text(task.sizeKnown() ? `${task.progress()}%` : '—')
-          .fontSize(Type.head)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.visualOf(task).color)
+        if (task.status !== TaskStatus.DONE) {
+          Text(task.sizeKnown() ? `${task.progress()}%` : '—')
+            .fontSize(Type.head)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.visualOf(task).color)
+        }
       }
       .width('100%')
 
-      // 进度条
-      if (task.sizeKnown()) {
-        Progress({ value: task.progress(), total: 100, type: ProgressType.Linear })
-          .width('100%')
-          .height(4)
-          .color(this.visualOf(task).color)
-          .backgroundColor(AppTheme.divider(this.isDark))
-          .borderRadius(2)
-      } else if (task.status === TaskStatus.DOWNLOADING || task.status === TaskStatus.QUEUED) {
-        Row({ space: 6 }) {
-          LoadingProgress()
-            .width(12)
-            .height(12)
+      // 进度条（已完成任务不显示进度条与百分比）
+      if (task.status !== TaskStatus.DONE) {
+        if (task.sizeKnown()) {
+          Progress({ value: task.progress(), total: 100, type: ProgressType.Linear })
+            .width('100%')
+            .height(4)
             .color(this.visualOf(task).color)
-          Text('大小未知 · 下载中')
-            .fontSize(Type.cap)
-            .fontColor(AppTheme.textSecondary(this.isDark))
+            .backgroundColor(AppTheme.divider(this.isDark))
+            .borderRadius(2)
+        } else if (task.status === TaskStatus.DOWNLOADING || task.status === TaskStatus.QUEUED) {
+          Row({ space: 6 }) {
+            LoadingProgress()
+              .width(12)
+              .height(12)
+              .color(this.visualOf(task).color)
+            Text('大小未知 · 下载中')
+              .fontSize(Type.cap)
+              .fontColor(AppTheme.textSecondary(this.isDark))
+          }
+          .width('100%')
         }
-        .width('100%')
       }
 
       // 底部行：速度 / 状态标签 + 操作

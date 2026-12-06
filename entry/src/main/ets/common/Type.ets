@@ -16,12 +16,12 @@
  */
 
 export class Type {
-  static readonly display: number = 22;
+  static readonly display: number = 24;
   static readonly title: number = 20;
-  static readonly head: number = 16;
-  static readonly body: number = 15;
-  static readonly sub: number = 13;
-  static readonly cap: number = 11;
+  static readonly head: number = 17;
+  static readonly body: number = 16;
+  static readonly sub: number = 14;
+  static readonly cap: number = 12;
 }
 
 /** 常用字重：标题用 Bold，正文用 Normal，强调用 Medium */
