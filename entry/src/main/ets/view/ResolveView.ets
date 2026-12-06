@@ -316,7 +316,7 @@ export struct ResolveView {
       .width('100%')
 
       TextArea({ text: this.input, placeholder: '粘贴网盘 / 视频分享链接，或整段分享文案' })
-        .height(104)
+        .height(136)
         .backgroundColor(AppTheme.inputBg(this.isDark))
         .borderRadius(12)
         .border({ width: 1, color: AppTheme.divider(this.isDark) })
@@ -330,9 +330,29 @@ export struct ResolveView {
         })
 
       Row({ space: 8 }) {
+        Text('提取码：')
+          .fontSize(Type.sub)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+        TextInput({ text: this.pwdInput, placeholder: '无提取码可留空' })
+          .height(38)
+          .layoutWeight(1)
+          .backgroundColor(AppTheme.inputBg(this.isDark))
+          .borderRadius(10)
+          .border({ width: 1, color: AppTheme.divider(this.isDark) })
+          .fontSize(Type.sub)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .placeholderColor(AppTheme.textSecondary(this.isDark))
+          .padding({ left: 10, right: 10 })
+          .onChange((v: string) => {
+            this.pwdInput = v;
+          })
+      }
+      .width('100%')
+
+      Row({ space: 8 }) {
         Button('粘贴')
           .fontSize(Type.sub)
-          .width(58)
+          .width(64)
           .height(40)
           .padding(0)
           .backgroundColor(AppTheme.chipBg(this.isDark))
@@ -344,7 +364,7 @@ export struct ResolveView {
 
         Button('清空')
           .fontSize(Type.sub)
-          .width(58)
+          .width(64)
           .height(40)
           .padding(0)
           .backgroundColor(AppTheme.chipBg(this.isDark))
@@ -356,40 +376,26 @@ export struct ResolveView {
             }
           })
 
-        TextInput({ text: this.pwdInput, placeholder: '提取码' })
-          .height(40)
-          .layoutWeight(1)
-          .backgroundColor(AppTheme.inputBg(this.isDark))
-          .borderRadius(12)
-          .border({ width: 1, color: AppTheme.divider(this.isDark) })
-          .fontSize(Type.sub)
-          .fontColor(AppTheme.textPrimary(this.isDark))
-          .placeholderColor(AppTheme.textSecondary(this.isDark))
-          .padding({ left: 10, right: 10 })
-          .onChange((v: string) => {
-            this.pwdInput = v;
-          })
-
         Button() {
-          Row({ space: 4 }) {
+          Row({ space: 6 }) {
             if (this.busy) {
               LoadingProgress()
-                .width(15)
-                .height(15)
+                .width(16)
+                .height(16)
                 .color(Color.White)
             } else {
               SymbolGlyph($r('sys.symbol.magnifyingglass'))
                 .fontSize(Type.sub)
                 .fontColor([Color.White])
             }
-            Text(this.busy ? '解析中' : '解析')
-              .fontSize(Type.sub)
+            Text(this.busy ? '解析中…' : '解析')
+              .fontSize(Type.body)
               .fontWeight(Weight.medium)
               .fontColor(Color.White)
           }
         }
-        .width(82)
         .height(40)
+        .layoutWeight(1)
         .enabled(!this.busy && this.input.length > 0)
         .backgroundColor($r('app.color.brand_primary'))
         .borderRadius(12)
