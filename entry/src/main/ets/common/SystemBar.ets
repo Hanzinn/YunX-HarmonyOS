@@ -42,13 +42,38 @@ export function tabBarMarginBottom(navBarHeight: number): number {
   return Math.max(16, navBarHeight + 8);
 }
 
-/** 页面内容底部留白：底栏高度 + 外边距 + 12 呼吸位，保证最后一项不被底栏盖住 */
+/** 页面内容底部留白：只留呼吸位，**内容可以滚到底栏下面**（底栏是半透明 + 模糊，能透出文字） */
 export function contentBottomPad(navBarHeight: number): number {
-  return TAB_BAR_HEIGHT + tabBarMarginBottom(navBarHeight) + 12;
+  return 16;
 }
 
 /** 顶栏内容区高度（不含状态栏），对齐 PrefaceAuto 的 statusBar + 44 做法 */
 export const HEADER_CONTENT_HEIGHT: number = 44;
+
+/**
+ * 底栏显隐（对齐 PrefaceAuto 的 is_tab_bar_visible）：
+ * 内容**上滑**看更多时隐藏，**下滑**或滚到两端时立刻恢复。
+ * 放在 AppStorage 里，三个页面的滚动容器都能驱动它，Index 只负责读。
+ */
+export const TAB_BAR_VISIBLE_KEY: string = 'tab_bar_visible';
+
+export function setTabBarVisible(visible: boolean): void {
+  if (AppStorage.get<boolean>(TAB_BAR_VISIBLE_KEY) !== visible) {
+    AppStorage.setOrCreate<boolean>(TAB_BAR_VISIBLE_KEY, visible);
+  }
+}
+
+/**
+ * 滚动方向 → 底栏显隐。
+ * @param deltaY Scroll/List 的 onScroll 给的本帧增量：正数=手指上滑（内容往下走，看更多），负数=手指下拉
+ */
+export function onContentScroll(deltaY: number): void {
+  if (deltaY > 6) {
+    setTabBarVisible(false);
+  } else if (deltaY < -2) {
+    setTabBarVisible(true);
+  }
+}
 
 /** 页面/组件级动态主题色（跟随 @StorageProp('isDarkMode') 调用处自动刷新） */
 export class AppTheme {
@@ -94,11 +119,13 @@ export class AppTheme {
   static dangerBg(isDark: boolean): string {
     return isDark ? '#3A1D1D' : '#FEF2F2';
   }
+  /** 底栏底色：对齐 PrefaceAuto「沉浸光感 · 中透明」档（浅色 #59FFFFFF≈35%、深色 #4D000000≈30%），
+   *  配合 backgroundEffect 模糊，内容从底下透出来才看得见文字 */
   static barBg(isDark: boolean): string {
-    return isDark ? '#F21B2029' : '#FAFFFFFF';
+    return isDark ? '#4D000000' : '#59FFFFFF';
   }
   static barBorder(isDark: boolean): string {
-    return isDark ? '#33FFFFFF' : '#0F000000';
+    return isDark ? '#4DFFFFFF' : '#B3FFFFFF';
   }
   static barShadow(isDark: boolean): string {
     return isDark ? '#73000000' : '#1F1B2A46';

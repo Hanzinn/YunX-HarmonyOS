@@ -15,7 +15,7 @@ import { fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import { common, Want, wantConstant } from '@kit.AbilityKit';
 import { DownloadEngine, DownloadTask, TaskStatus } from '../download/DownloadEngine';
 import { SettingsStore } from '../common/SettingsStore';
-import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
+import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT, onContentScroll, setTabBarVisible } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
 
 /** 状态 → 图标 / 颜色 / 底色的统一映射，避免散落在各 Builder 里 */
@@ -107,7 +107,7 @@ export struct DownloadView {
             if (this.filterIndex === 0) {
               // 全部：按 进行中 → 失败 → 已完成 分组
               if (this.activeTasks().length > 0) {
-                this.groupTitle(`进行中 (${this.activeTasks().length})`)
+                this.activeGroupTitle(this.activeTasks().length)
                 ForEach(this.activeTasks(), (task: DownloadTask) => {
                   ListItem() {
                     this.taskCard(task)
@@ -144,6 +144,17 @@ export struct DownloadView {
           .layoutWeight(1)
           .padding({ left: 16, right: 16, top: 8, bottom: this.bottomPad() })
           .scrollBar(BarState.Off)
+          // 底栏显隐：上滑看更多 → 隐藏；下拉 / 滚到顶底 → 立刻恢复
+          .onScroll((xOffset: number, yOffset: number) => {
+            onContentScroll(yOffset);
+          })
+          // List 没有 onScrollEdge，用 onReachStart / onReachEnd 对应「滚到顶 / 底」
+          .onReachStart(() => {
+            setTabBarVisible(true);
+          })
+          .onReachEnd(() => {
+            setTabBarVisible(true);
+          })
           // 列表入场：整体淡入
           .opacity(this.appeared ? 1 : 0)
           .animation({ duration: 260, curve: Curve.EaseOut })
@@ -152,6 +163,14 @@ export struct DownloadView {
     }
     .width('100%')
     .height('100%')
+    // 左右滑动页面切换筛选页签（全部 → 进行中 → 已完成 → 失败）；
+    // parallelGesture 只认水平方向，不影响列表竖向滚动
+    .parallelGesture(
+      PanGesture({ direction: PanDirection.Horizontal, distance: 24 })
+        .onActionEnd((event: GestureEvent) => {
+          this.switchFilterBySwipe(event.offsetX);
+        })
+    )
     .bindSheet(this.showPreview, this.previewSheet(), {
       height: SheetSize.LARGE,
       showClose: false,
@@ -161,6 +180,15 @@ export struct DownloadView {
         this.showPreview = false;
       }
     })
+  }
+
+  /** 左右滑动切换筛选页签：左滑往后、右滑往前，到头不动 */
+  private switchFilterBySwipe(dx: number): void {
+    if (dx <= -40 && this.filterIndex < 3) {
+      this.filterIndex = this.filterIndex + 1;
+    } else if (dx >= 40 && this.filterIndex > 0) {
+      this.filterIndex = this.filterIndex - 1;
+    }
   }
 
   private filteredTasks(): DownloadTask[] {
@@ -237,7 +265,51 @@ export struct DownloadView {
       .fontSize(Type.cap)
       .fontWeight(FontWeight.Medium)
       .fontColor(AppTheme.textSecondary(this.isDark))
-      .padding({ left: 4, top: 6, bottom: 2 })
+      .padding({ left: 4, top: 8, bottom: 4 })
+  }
+
+  /** 「进行中 (N)」分组标题：右侧放「全部暂停 / 全部继续」（小字、不加粗、靠右） */
+  @Builder
+  activeGroupTitle(count: number) {
+    Row({ space: 8 }) {
+      Text(`进行中 (${count})`)
+        .fontSize(Type.cap)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(AppTheme.textSecondary(this.isDark))
+        .layoutWeight(1)
+      Button(this.allPaused() ? '全部继续' : '全部暂停')
+        .fontSize(Type.cap)
+        .fontWeight(Weight.normal)
+        .height(24)
+        .padding({ left: 12, right: 12 })
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .fontColor(AppTheme.textSecondary(this.isDark))
+        .borderRadius(12)
+        .onClick(() => {
+          if (this.allPaused()) {
+            DownloadEngine.get().resumeAll();
+          } else {
+            DownloadEngine.get().pauseAll();
+          }
+          this.refresh();
+        })
+    }
+    .width('100%')
+    .padding({ left: 4, right: 2, top: 8, bottom: 4 })
+  }
+
+  /** 进行中的任务是否已全部暂停（有任务、且没有一个在下载/排队） */
+  private allPaused(): boolean {
+    const active: DownloadTask[] = this.activeTasks();
+    if (active.length === 0) {
+      return false;
+    }
+    for (let i = 0; i < active.length; i++) {
+      if (active[i].status !== TaskStatus.PAUSED) {
+        return false;
+      }
+    }
+    return true;
   }
 
   @Builder
@@ -258,20 +330,6 @@ export struct DownloadView {
         .layoutWeight(1)
 
         Row({ space: 8 }) {
-          if (this.activeTasks().length > 0) {
-            Button('全部暂停')
-              .fontSize(Type.sub)
-              .height(30)
-              .padding({ left: 14, right: 14 })
-              .backgroundColor(AppTheme.chipBg(this.isDark))
-              .fontColor(AppTheme.textPrimary(this.isDark))
-              .borderRadius(15)
-              .onClick(() => {
-                DownloadEngine.get().pauseAll();
-                this.refresh();
-              })
-          }
-
           Row({ space: 6 }) {
             SymbolGlyph($r('sys.symbol.folder_fill'))
               .fontSize(15)
@@ -281,9 +339,9 @@ export struct DownloadView {
               .fontWeight(Weight.medium)
               .fontColor(AppTheme.textPrimary(this.isDark))
           }
-          .padding({ left: 10, right: 12, top: 6, bottom: 6 })
+          .padding({ left: 11, right: 13, top: 7, bottom: 7 })
           .backgroundColor(AppTheme.cardBg(this.isDark))
-          .borderRadius(16)
+          .borderRadius(17)
           .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
           .onClick(() => {
             this.openDownloadDir();
@@ -344,91 +402,71 @@ export struct DownloadView {
 
   @Builder
   taskCard(task: DownloadTask) {
-    Column({ space: 3 }) {
-      Row({ space: 8 }) {
-        this.statusBadge(task)
+    // 对齐百度网盘下载列表：**不要卡片底/描边/阴影**，一行三段
+    //   文件徽章 | 文件名 / 中间长条进度 / 「大小 状态(或速度)」 | 右侧图标区
+    Row({ space: 8 }) {
+      this.statusBadge(task)
 
-        Column({ space: 1 }) {
-          Text(task.name)
-            .fontSize(Type.body)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(AppTheme.textPrimary(this.isDark))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(this.subtitle(task))
-            .fontSize(Type.cap)
-            .fontColor(task.status === TaskStatus.FAILED ? $r('app.color.danger') : AppTheme.textSecondary(this.isDark))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        .onClick(() => {
-          if (task.status === TaskStatus.DONE) {
-            this.openWithSystemApp(task);
-          }
-        })
+      Column({ space: 4 }) {
+        Text(task.name)
+          .fontSize(Type.sub)
+          .fontWeight(Weight.medium)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
 
-        if (task.status !== TaskStatus.DONE) {
-          Text(task.sizeKnown() ? `${task.progress()}%` : '—')
-            .fontSize(Type.head)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.visualOf(task).color)
-        }
-      }
-      .width('100%')
-
-      // 进度条（已完成任务不显示进度条与百分比）
-      if (task.status !== TaskStatus.DONE) {
-        if (task.sizeKnown()) {
+        // 中间长条进度：只有「在传 / 有进度」的状态画，已完成不画
+        if (task.sizeKnown() && (task.status === TaskStatus.DOWNLOADING ||
+          task.status === TaskStatus.PAUSED || task.status === TaskStatus.FAILED)) {
           Progress({ value: task.progress(), total: 100, type: ProgressType.Linear })
             .width('100%')
             .height(3)
             .color(this.visualOf(task).color)
             .backgroundColor(AppTheme.divider(this.isDark))
-            .borderRadius(2)
-        } else if (task.status === TaskStatus.DOWNLOADING || task.status === TaskStatus.QUEUED) {
-          Row({ space: 6 }) {
+        }
+
+        // 「大小 [状态|速度]」——状态统一排在大小后面
+        Row({ space: 8 }) {
+          if (!task.sizeKnown() && (task.status === TaskStatus.DOWNLOADING ||
+            task.status === TaskStatus.QUEUED)) {
             LoadingProgress()
               .width(12)
               .height(12)
               .color(this.visualOf(task).color)
-            Text('大小未知 · 下载中')
-              .fontSize(Type.cap)
-              .fontColor(AppTheme.textSecondary(this.isDark))
           }
-          .width('100%')
-        }
-      }
-
-      // 底部行：速度 / 状态标签 + 操作
-      Row({ space: 6 }) {
-        if (task.status === TaskStatus.DOWNLOADING) {
-          Row({ space: 4 }) {
-            SymbolGlyph($r('sys.symbol.bolt_fill'))
-              .fontSize(Type.cap)
-              .fontColor([$r('app.color.brand_primary')])
-            Text(DownloadEngine.formatSpeed(DownloadEngine.get().speedOf(task.id)))
-              .fontSize(Type.cap)
-              .fontWeight(Weight.medium)
-              .fontColor($r('app.color.brand_primary'))
-          }
-          .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-          .backgroundColor(AppTheme.brandTint(this.isDark))
-          .borderRadius(8)
-          Blank().layoutWeight(1)
-        } else {
-          Text(this.statusTag(task))
+          Text(this.sizeText(task))
             .fontSize(Type.cap)
-            .fontWeight(Weight.medium)
-            .fontColor(this.visualOf(task).color)
-            .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-            .backgroundColor(this.badgeBg(task))
-            .borderRadius(8)
-          Blank().layoutWeight(1)
+            .fontColor(AppTheme.textSecondary(this.isDark))
+            .maxLines(1)
+          Text(this.tailText(task))
+            .fontSize(Type.cap)
+            .fontColor(task.status === TaskStatus.FAILED
+              ? $r('app.color.danger') : AppTheme.textSecondary(this.isDark))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        }
+        .width('100%')
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      .onClick(() => {
+        if (task.status === TaskStatus.DONE) {
+          this.openWithSystemApp(task);
+        }
+      })
+
+      // 右侧操作区：预览 / 暂停 / 继续 / 直链 / 删除
+      Row({ space: 2 }) {
+        // 已完成：支持应用内预览（图片/视频）
+        if (task.status === TaskStatus.DONE && this.isPreviewable(task.name)) {
+          this.iconAction($r('sys.symbol.play_circle'), '预览', () => {
+            this.previewTaskItem = task;
+            this.showPreview = true;
+          }, false, true)
         }
 
-        // 暂停 / 继续（图标化，放在直链左侧）
         if (task.status === TaskStatus.DOWNLOADING || task.status === TaskStatus.QUEUED) {
           this.iconAction($r('sys.symbol.pause'), '暂停', () => {
             DownloadEngine.get().pause(task.id);
@@ -443,14 +481,6 @@ export struct DownloadView {
           }, false, true)
         }
 
-        // 已完成：支持应用内预览（图片/视频）
-        if (task.status === TaskStatus.DONE && this.isPreviewable(task.name)) {
-          this.iconAction($r('sys.symbol.play_circle'), '预览', () => {
-            this.previewTaskItem = task;
-            this.showPreview = true;
-          }, false, true)
-        }
-
         // 复制直链（浏览器下载）
         this.iconAction($r('sys.symbol.link'), '复制直链', () => {
           this.copyLink(task);
@@ -461,27 +491,10 @@ export struct DownloadView {
           this.confirmDelete(task);
         }, true)
       }
-      .width('100%')
     }
     .width('100%')
-    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-    .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(14)
-    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
-    .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
-  }
-
-  private statusTag(task: DownloadTask): string {
-    switch (task.status) {
-      case TaskStatus.DONE:
-        return '已完成';
-      case TaskStatus.PAUSED:
-        return '已暂停';
-      case TaskStatus.FAILED:
-        return '失败';
-      default:
-        return '等待中';
-    }
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 4, right: 2, top: 10, bottom: 10 })
   }
 
   /** 文件类型徽章：28×28 统一底色 + 统一符号色 */
@@ -577,44 +590,34 @@ export struct DownloadView {
     return v;
   }
 
-  private badgeBg(task: DownloadTask): string {
-    switch (task.status) {
-      case TaskStatus.DONE:
-        return this.isDark ? '#17362B' : '#E8F8F2';
-      case TaskStatus.DOWNLOADING:
-        return this.isDark ? '#1E3A63' : '#E3EDFD';
-      case TaskStatus.PAUSED:
-        return this.isDark ? '#3A2C14' : '#FDF3E3';
-      case TaskStatus.FAILED:
-        return this.isDark ? '#3A1D1D' : '#FEF2F2';
-      default:
-        return this.isDark ? '#262C38' : '#F0F4FA';
+  /** 「大小」文案：在传/暂停/失败显示「已下载 / 总大小」，其余只显示总大小（未知大小显示已下载） */
+  private sizeText(task: DownloadTask): string {
+    const total: string = DownloadEngine.formatSize(task.totalSize);
+    const done: string = DownloadEngine.formatSize(task.downloaded);
+    const partial: boolean = task.status === TaskStatus.DOWNLOADING ||
+      task.status === TaskStatus.PAUSED || task.status === TaskStatus.FAILED;
+    if (!task.sizeKnown()) {
+      return task.status === TaskStatus.DONE ? done : `已下载 ${done}`;
     }
+    return partial ? `${done} / ${total}` : total;
   }
 
-  private subtitle(task: DownloadTask): string {
-    const total = DownloadEngine.formatSize(task.totalSize);
-    const done = DownloadEngine.formatSize(task.downloaded);
-    if (!task.sizeKnown()) {
-      if (task.status === TaskStatus.DONE) {
-        return `已完成 · ${done}`;
-      }
-      if (task.status === TaskStatus.FAILED) {
-        return task.error.length > 0 ? task.error : `失败 · 已下载 ${done}`;
-      }
-      return `已下载 ${done}`;
-    }
+  /**
+   * 大小后面的那一段：下载中给速度，其余给状态。
+   * 对齐百度网盘：`2.1 MB/155.3 MB   128.2 KB/s`、`140.0 B   已完成`——状态统一放在大小后面。
+   */
+  private tailText(task: DownloadTask): string {
     switch (task.status) {
-      case TaskStatus.DONE:
-        return `已完成 · ${total}`;
       case TaskStatus.DOWNLOADING:
-        return `${done} / ${total}`;
+        return DownloadEngine.formatSpeed(DownloadEngine.get().speedOf(task.id));
+      case TaskStatus.DONE:
+        return '已完成';
       case TaskStatus.PAUSED:
-        return `已暂停 · ${done} / ${total}`;
+        return '已暂停';
       case TaskStatus.FAILED:
-        return task.error.length > 0 ? task.error : `失败 · ${done} / ${total}`;
+        return task.error.length > 0 ? `失败 · ${task.error}` : '失败';
       default:
-        return `等待中 · ${total}`;
+        return '等待中';
     }
   }
 

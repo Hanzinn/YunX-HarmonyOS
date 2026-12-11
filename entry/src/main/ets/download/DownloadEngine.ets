@@ -555,6 +555,16 @@ export class DownloadEngine {
     }
   }
 
+  /** 全部继续：把「已暂停 / 排队中」的任务重新开始（已完成与失败的不动） */
+  resumeAll(): void {
+    for (let i = 0; i < this.tasks.length; i++) {
+      const st: TaskStatus = this.tasks[i].status;
+      if (st === TaskStatus.PAUSED || st === TaskStatus.QUEUED) {
+        this.start(this.tasks[i].id);
+      }
+    }
+  }
+
   downloadedCount(): number {
     return this.tasks.filter((t) => t.status === TaskStatus.DONE).length;
   }

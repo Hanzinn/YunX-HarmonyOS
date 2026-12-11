@@ -405,7 +405,8 @@ export class C139Api implements NetdiskApi {
       'Os_SSo_Sid', 'RMKEY'];
     for (let i = 0; i < markers.length; i++) {
       if (C139Api.cookieValue(text, markers[i]).length > 0) {
-        Log.info(`139 登录态命中字段：${markers[i]}`);
+        // 命中是正常路径，不打日志（每次登录探测/校验都会走这里，真机日志会被刷屏）；
+        // 只有「一个都没命中」才 warn，见下
         return true;
       }
     }

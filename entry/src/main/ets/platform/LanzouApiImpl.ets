@@ -140,6 +140,21 @@ class LanzouConstants {
   static readonly VERIFY_FILE_RE: RegExp = new RegExp('[\'"]?file[\'"]?\\s*:\\s*[\'"]([^\'"]+)[\'"]');
   static readonly VERIFY_SIGN_RE: RegExp = new RegExp('[\'"]?sign[\'"]?\\s*:\\s*[\'"]([^\'"]+)[\'"]');
 
+  /**
+   * 确认页里出现的 `ajax.php` 端点（相对或绝对）。
+   *
+   * ★ 不能写死 `{下载节点}/ajax.php`：新版节点（`developer*.lanrar.com`）把验证接口
+   *   放在**另一个域**（如 `apifile2.woozooo.com`），写死会 404
+   *   （真机日志：`HTTP 404 POST developer4.lanrar.com` → 「验证服务返回了无法识别的内容」）。
+   */
+  static readonly AJAX_PHP_RE: RegExp = new RegExp('[\'"]([^\'"\\s]*ajax\\.php[^\'"\\s]*)[\'"]', 'i');
+
+  /** 确认页里可能的 `<form action="…">` 提交地址 */
+  static readonly FORM_ACTION_RE: RegExp = new RegExp('<form[^>]*action=["\']([^"\']+)["\']', 'i');
+
+  /** 确认页里 `url : '…php…'` / `var url = '…php…'` 形态的提交地址（不限于 ajax.php 命名） */
+  static readonly PAGE_URL_RE: RegExp = new RegExp('[\'"]?url[\'"]?\\s*[:=]\\s*[\'"]([^\'"]+)[\'"]');
+
   /** 绝对 URL 的前缀（scheme://host[:port]） */
   static readonly ORIGIN_RE: RegExp = new RegExp('^([a-zA-Z][a-zA-Z0-9+.\\-]*)://([^/?#]+)');
 
@@ -457,7 +472,6 @@ export class LanzouApi implements NetdiskApi {
     if (sign.length === 0) {
       throw new Error('蓝奏云下载参数缺失（sign），无法获取下载地址');
     }
-
     const fields: string[][] = [];
     fields.push(['action', 'downprocess']);
     fields.push(['sign', sign]);
@@ -465,7 +479,10 @@ export class LanzouApi implements NetdiskApi {
       fields.push(['p', pwd]);
       fields.push(['kd', '1']);
     } else {
-      // 无密码协议：signs/websignkey 来自 ajaxdata（或 data 对象），websign 原样透传，kd 固定 1
+      // 无密码协议：signs/websignkey 来自 ajaxdata（或 data 对象），websign 原样透传，kd 固定 1。
+      // ★ websignkey 缺失不再本地报错：新版分享页的无密码分支只带 `action/sign/kd`
+      //   （页面里根本没有 websignkey），本地凭空判「参数缺失」会把本来能取链的分享挡死；
+      //   缺就不传，让服务端判定——真失败会回 zt=0 + inf，照样能翻成中文错误。
       const ajaxData: string = LanzouApi.firstNonBlank2(LanzouApi.jsVar(html, 'ajaxdata'),
         LanzouApi.mapGet(downData, 'signs'));
       let key: string = LanzouApi.mapGet(downData, 'websignkey');
@@ -478,13 +495,12 @@ export class LanzouApi implements NetdiskApi {
       if (key.length === 0) {
         key = LanzouApi.inputValue(html, 'websignkey');
       }
-      if (key.length === 0) {
-        throw new Error('蓝奏云下载参数缺失（websignkey），无法获取下载地址');
-      }
       if (ajaxData.length > 0) {
         fields.push(['signs', ajaxData]);
       }
-      fields.push(['websignkey', key]);
+      if (key.length > 0) {
+        fields.push(['websignkey', key]);
+      }
       let websign: string = LanzouApi.mapGet(downData, 'websign');
       if (websign.length === 0) {
         websign = LanzouApi.jsVar(html, 'websign');
@@ -510,12 +526,15 @@ export class LanzouApi implements NetdiskApi {
     const jumpUrl: string = `${domOrigin}/file/${rel}`;
     const probe: LanzouProbe = await this.probeDownload(jumpUrl, page.baseUrl);
 
-    let name: string = ref === null ? '' : ref.name;
-    if (name.length === 0) {
-      name = page.title;
+    // 真实文件名只有取链接口才会下发：单文件分享的页面标题常常只是占位（实测就是「文件」），
+    // 所以 zt=1 时以 inf 为准，其次才是分享页里拿到的名字
+    const inf: string = LanzouApi.str(ajaxJson.inf).trim();
+    let name: string = inf;
+    if (name.length === 0 && ref !== null) {
+      name = ref.name;
     }
     if (name.length === 0) {
-      name = LanzouApi.str(ajaxJson.inf).trim();
+      name = page.title;
     }
 
     // 直链落在下载节点域名上：Referer 与 Cookie 都必须按**直链自己的域**算。
@@ -557,6 +576,15 @@ export class LanzouApi implements NetdiskApi {
       }
       page.files = await this.listFolderFiles(page);
     } else {
+      // 带提取码的单文件分享：页面标题只是占位「文件」，真实文件名只有取链接口才下发。
+      // 取链 ticket 可以重复取（实测同一 sign 连调三次都 zt=1、每次 url 都不同），
+      // 所以这里多打一次只为读 inf，不影响后面点下载时再取一次。
+      if (page.pwd.length > 0) {
+        const realName: string = await this.fetchRealName(page);
+        if (realName.length > 0) {
+          page.title = realName;
+        }
+      }
       const ref: LanzouFileRef = new LanzouFileRef();
       ref.fid = LanzouApi.firstNonBlank2(page.fileId, page.shareKey);
       ref.name = page.title;
@@ -573,6 +601,50 @@ export class LanzouApi implements NetdiskApi {
     }
     this.remember(page);
     return page;
+  }
+
+  /**
+   * 只为拿真实文件名（`inf`）打一次取链接口。
+   *
+   * 为什么可以这么干：蓝奏的取链 ticket（页面里的 `sign`）**不是一次性的**——实测同一个 sign
+   * 连调三次都返回 `zt=1`，且每次 `url` 都不同（服务端每次现发一张票）。所以解析阶段先取一次
+   * 只为读 `inf`，用户点下载时再取一次拿真正的跳转地址，两边互不影响。
+   *
+   * 任何异常都吞掉并返回空串：取名字失败绝不能挡住解析 / 下载主链路。
+   */
+  private async fetchRealName(page: LanzouSharePage): Promise<string> {
+    try {
+      const fileId: string = page.fileId.length > 0 ? page.fileId
+        : LanzouApi.group(LanzouConstants.FILE_ANY_RE.exec(page.html), 1);
+      if (fileId.length === 0) {
+        return '';
+      }
+      const downData: Record<string, string> = LanzouApi.downProcessData(page.html);
+      let sign: string = LanzouApi.mapGet(downData, 'sign');
+      if (sign.length === 0) {
+        sign = LanzouApi.firstNonBlank2(LanzouApi.jsVar(page.html, 'sign'),
+          LanzouApi.inputValue(page.html, 'sign'));
+      }
+      if (sign.length === 0) {
+        return '';
+      }
+      const ajaxUrl: string = LanzouApi.resolveAjaxUrl(page.html, page.baseUrl, fileId, true);
+      const fields: string[][] = [];
+      fields.push(['action', 'downprocess']);
+      fields.push(['sign', sign]);
+      fields.push(['p', page.pwd]);
+      fields.push(['kd', '1']);
+      const body: string = await this.postForm(ajaxUrl, fields, page.shareUrl, page.baseUrl, '');
+      const json: LanzouAjaxResp | null = LanzouApi.parseAjaxOrNull(body);
+      if (json === null || LanzouApi.intOf(json.zt, 0) !== 1) {
+        return '';
+      }
+      return LanzouApi.str(json.inf).trim();
+    } catch (err) {
+      const e: Error = err as Error;
+      Log.warn(`蓝奏云提前取文件名失败（不影响下载）：${e.message}`);
+      return '';
+    }
   }
 
   /** 从缓存里取分享页；缓存没有就用 pwdId 里的地址 + 提取码重新落地 */
@@ -870,31 +942,94 @@ export class LanzouApi implements NetdiskApi {
     if (nodeOrigin.length === 0) {
       throw new Error('蓝奏云下载节点地址无效');
     }
-    const ajaxUrl: string = `${nodeOrigin}/ajax.php`;
     const fields: string[][] = [];
     fields.push(['file', file]);
     fields.push(['el', '2']);
     fields.push(['sign', sign]);
-    const body: string = await this.postForm(ajaxUrl, fields, nodeUrl, nodeOrigin, '');
-    const json: LanzouAjaxResp | null = LanzouApi.parseAjaxOrNull(body);
-    if (json === null) {
-      throw new Error('蓝奏云验证服务返回了无法识别的内容');
+    // 验证接口按候选逐个试：新版节点把接口放在别的域，写死同源 /ajax.php 会 404
+    const endpoints: string[] = LanzouApi.verifyEndpoints(html, nodeUrl, nodeOrigin);
+    let lastError: string = '';
+    for (let i = 0; i < endpoints.length; i++) {
+      const ajaxUrl: string = endpoints[i];
+      const host: string = LanzouApi.hostOf(ajaxUrl);
+      let body: string = '';
+      try {
+        body = await this.postForm(ajaxUrl, fields, nodeUrl, nodeOrigin, '');
+      } catch (err) {
+        const e: Error = err as Error;
+        lastError = e.message;
+        Log.warn(`蓝奏云验证接口 ${host} 请求失败：${e.message}`);
+        continue;
+      }
+      const json: LanzouAjaxResp | null = LanzouApi.parseAjaxOrNull(body);
+      if (json === null) {
+        lastError = '蓝奏云验证服务返回了无法识别的内容';
+        Log.warn(`蓝奏云验证接口 ${host} 返回了非 JSON 内容（长度 ${body.length}）`);
+        continue;
+      }
+      const zt: number = LanzouApi.intOf(json.zt, 0);
+      const next: string = LanzouApi.str(json.url).trim();
+      if (zt !== 1 || next.length === 0) {
+        lastError = next.length > 0 ? next : '蓝奏云下载节点要求验证，未能通过';
+        Log.warn(`蓝奏云验证接口 ${host} 返回 zt=${zt} url=${next.length}位`);
+        continue;
+      }
+      if (next === '?SignError') {
+        throw new Error('蓝奏云验证已失效，请重新解析分享链接');
+      }
+      if (next.startsWith('?')) {
+        return `${nodeOrigin}${next}`;
+      }
+      if (next.startsWith('/')) {
+        return `${nodeOrigin}${next}`;
+      }
+      return next;
     }
-    const zt: number = LanzouApi.intOf(json.zt, 0);
-    const next: string = LanzouApi.str(json.url).trim();
-    if (zt !== 1 || next.length === 0) {
-      throw new Error(next.length > 0 ? next : '蓝奏云下载节点要求验证，未能通过');
+    throw new Error(lastError.length > 0 ? lastError : '蓝奏云验证未通过，请稍后重试');
+  }
+
+  /**
+   * 确认页的验证端点候选（按优先级）：
+   * 1. 页面里显式写出的 `ajax.php`（可能是别的域，如 `apifile2.woozooo.com`）；
+   * 2. 页面里的 `<form action="…">`；
+   * 3. 同源 `/ajax.php`（旧版节点）；
+   * 4. 确认页地址本身（少数节点直接认）。
+   */
+  private static verifyEndpoints(html: string, nodeUrl: string, nodeOrigin: string): string[] {
+    const out: string[] = [];
+    // 实测（带提取码跑通全链路）：验证接口是**相对确认页目录**的 `ajax.php`，
+    // 即 `{origin}/file/ajax.php`；写死 `{origin}/ajax.php` 会 404。放第一个，命中即止。
+    LanzouApi.pushUnique(out, LanzouApi.absolutize(nodeUrl, 'ajax.php'));
+    const re: RegExp = new RegExp(LanzouConstants.AJAX_PHP_RE.source, 'gi');
+    let m: RegExpExecArray | null = re.exec(html);
+    while (m !== null) {
+      LanzouApi.pushUnique(out, LanzouApi.absolutize(nodeUrl, m[1]));
+      m = re.exec(html);
     }
-    if (next === '?SignError') {
-      throw new Error('蓝奏云验证已失效，请重新解析分享链接');
+    // 接口换了命名（不再叫 ajax.php）也能兜住：页面里 `url : '…php'` 的都算候选
+    const urlRe: RegExp = new RegExp(LanzouConstants.PAGE_URL_RE.source, 'gi');
+    m = urlRe.exec(html);
+    while (m !== null) {
+      if (m[1].indexOf('.php') >= 0) {
+        LanzouApi.pushUnique(out, LanzouApi.absolutize(nodeUrl, m[1]));
+      }
+      m = urlRe.exec(html);
     }
-    if (next.startsWith('?')) {
-      return `${nodeOrigin}${next}`;
+    const action: string = LanzouApi.group(LanzouConstants.FORM_ACTION_RE.exec(html), 1);
+    if (action.length > 0) {
+      LanzouApi.pushUnique(out, LanzouApi.absolutize(nodeUrl, action));
     }
-    if (next.startsWith('/')) {
-      return `${nodeOrigin}${next}`;
+    LanzouApi.pushUnique(out, `${nodeOrigin}/ajax.php`);
+    LanzouApi.pushUnique(out, nodeUrl);
+    return out;
+  }
+
+  private static pushUnique(list: string[], value: string): void {
+    const v: string = value.trim();
+    if (v.length === 0 || list.indexOf(v) >= 0) {
+      return;
     }
-    return next;
+    list.push(v);
   }
 
   // ---------- HTTP ----------
@@ -1049,13 +1184,30 @@ export class LanzouApi implements NetdiskApi {
     return LanzouApi.group(LanzouConstants.FILE_NAME_VAR_RE.exec(html), 1).trim();
   }
 
-  /** 读 JS 变量值（`var sign = 'abc'` / `sign = 'abc'`），名字前加 \b 避免命中 xxxsign */
+  /**
+   * 读 JS 变量值（`var sign = 'abc'` / `sign = 'abc'`），名字前加 \b 避免命中 xxxsign。
+   *
+   * ★ 必须取**最后一个非空赋值**，不能取第一个匹配：新版分享页（`apifile2.woozooo.com` 模板）
+   *   会先写一个空串占位、再赋真实值，且变量名每次随机：
+   *   `var isngis = '';` … `var isngis = 'UjRaZA08…';`
+   *   只取第一个匹配拿到的是空串 → 取链直接报「下载参数缺失（sign）」（真机日志实证）。
+   *   取最后一个**非空**值同时兼容「先真值后清空」的写法，比「取最后一个」更稳。
+   */
   private static jsVar(html: string, name: string): string {
     if (name.length === 0) {
       return '';
     }
-    const re: RegExp = new RegExp('\\b(?:(?:var|let|const)\\s+)?' + name + '\\s*=\\s*[\'"]([^\'"]*)[\'"]');
-    return LanzouApi.group(re.exec(html), 1);
+    const re: RegExp =
+      new RegExp('\\b(?:(?:var|let|const)\\s+)?' + name + '\\s*=\\s*[\'"]([^\'"]*)[\'"]', 'g');
+    let value: string = '';
+    let m: RegExpExecArray | null = re.exec(html);
+    while (m !== null) {
+      if (m[1].length > 0) {
+        value = m[1];
+      }
+      m = re.exec(html);
+    }
+    return value;
   }
 
   /** 读 `<input name="x" value="y">`（两种属性顺序都兼容） */

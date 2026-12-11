@@ -240,6 +240,11 @@ export class XunleiConstants {
 
   /** 网页版 OAuth client_id（抓包自 pan.xunlei.com，与 App 的 Xp6vsxz_7IYVw2BB 不同） */
   static readonly WEB_CLIENT_ID: string = 'Xqp0kJBXWhwaTpB6';
+  /**
+   * ★ 不要跟着网页版本号乱升：`captcha_sign` 的盐链与这个版本号**成对**绑定。
+   * 实测（直连 captcha/init）：1.93.10 → 200 拿到 captcha_token；改成网页当前的 1.93.50
+   * → 400 `invalid captcha_sign`。要升级必须同时重新逆出那一版的新盐链。
+   */
   static readonly WEB_CLIENT_VERSION: string = '1.93.10';
   static readonly WEB_PACKAGE_NAME: string = 'pan.xunlei.com';
   static readonly WEB_SIGN_HOST: string = 'pan.xunlei.com';
@@ -1265,12 +1270,14 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
     const effectiveDeviceId: string = (!anonymous && XunleiApi.webDeviceId.length > 0)
       ? XunleiApi.webDeviceId : deviceId;
     let captchaToken: string = anonymous ? '' : await this.ensureCaptcha(effectiveDeviceId, action, false);
-    Log.info(`迅雷 pan 请求 ${action} 匿名=${anonymous} deviceId=${effectiveDeviceId.length}位 ` +
-      `captcha=${captchaToken.length}位`);
     let attempt: number = 0;
     while (attempt < 2) {
       const headers: Record<string, string> = this.panHeaders(token, effectiveDeviceId, captchaToken, anonymous);
       const request: HttpRequest = isPost ? HttpRequest.post(url, body, headers) : HttpRequest.get(url, headers);
+      // 只在「重试」时打日志：正常一次过不该刷屏，出错时下面的响应异常日志已经够定位
+      if (attempt > 0) {
+        Log.info(`迅雷 pan 重试 ${action} 第${attempt + 1}次 captcha=${captchaToken.length}位`);
+      }
       const res: HttpResponse = await this.sendOnce(request, action);
       const text: string = res.text;
       if (text.length === 0) {
@@ -1343,6 +1350,8 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
    * - **App 通道**：App client_id + 设备指纹 + 10 盐签名。
    *
    * 混用会拿到降级 token，pan 接口回 `captcha_invalid`（真机报「接口错误 验证码无效」）。
+   * 网页 localStorage 里那条 captcha **不再复用**（它绑定网页自己的 action，见下方注释），
+   * 一律本地现签。
    * 失败时返回空串：GET 分享接口允许不带 captcha，不能因为初始化失败就挡住整条链路。
    */
   private async ensureCaptcha(deviceId: string, action: string, anonymous: boolean = false): Promise<string> {
@@ -1352,20 +1361,13 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
     const effectiveDeviceId: string = (!anonymous && XunleiApi.webDeviceId.length > 0)
       ? XunleiApi.webDeviceId : deviceId;
 
-    // 优先用「登录时从网页 localStorage 抓到的 captcha」：
-    // 那是页面自己签出来的，一定有效；本地 9 盐签名一旦碰上迅雷轮换盐/版本
-    // 就会被判 invalid captcha_sign（真机日志实证）。
-    if (!anonymous && XunleiApi.webCaptchaToken.length > 0 && XunleiApi.webCaptchaToken.length < 4096 &&
-      XunleiApi.webCaptchaToken.indexOf('{') < 0) {
-      const pageToken: string = XunleiApi.webCaptchaToken;
-      XunleiApi.webCaptchaToken = '';   // 只用一次，失效后走本地签名
-      XunleiApi.captchaToken = pageToken;
-      XunleiApi.captchaDeviceId = effectiveDeviceId;
-      XunleiApi.captchaAction = action;
-      XunleiApi.captchaExpiresAt = now + 120000;
-      Log.info('迅雷使用网页抓到的 captcha token');
-      return pageToken;
-    }
+    // ★ 不再借用「网页 localStorage 里那条 captcha」：
+    //   它由网页按**它自己的 action** 签发，服务端会校验 action / 设备与签发时一致，
+    //   拿去给 `GET:/drive/v1/about` 用必回 `captcha_invalid`。
+    //   真机实证（同一账号、同一 deviceId、同一时刻）：
+    //     网页 token（765 位）→ HTTP 400 captcha_invalid；
+    //     紧接着本地 9 盐自签（701 位）→ HTTP 200。
+    //   本地签名直连 captcha/init 同样返回 200（盐链没过期），所以没必要借网页的。
 
     if (XunleiApi.captchaToken.length > 0 && XunleiApi.captchaDeviceId === effectiveDeviceId &&
       XunleiApi.captchaAction === action && XunleiApi.captchaExpiresAt > now) {
@@ -1481,7 +1483,11 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
     if (parts.length >= 2) {
       text = parts[0].trim();
       XunleiApi.webChannel = true;
-      XunleiApi.webDeviceId = parts.length > 1 ? parts[1].trim() : '';
+      const rawDeviceId: string = parts.length > 1 ? parts[1].trim() : '';
+      XunleiApi.webDeviceId = XunleiApi.normalizeWebDeviceId(rawDeviceId);
+      if (XunleiApi.webDeviceId !== rawDeviceId) {
+        Log.info(`迅雷网页 deviceId 归一化：${rawDeviceId.length}位 → ${XunleiApi.webDeviceId.length}位`);
+      }
       XunleiApi.webCaptchaToken = parts.length > 2 ? parts[2].trim() : '';
       // 换账号时清掉旧 captcha 缓存，避免拿上一个账号的 token
       XunleiApi.captchaToken = '';
@@ -1493,15 +1499,43 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
       XunleiApi.webDeviceId = '';
       XunleiApi.webCaptchaToken = '';
     }
-    if (XunleiApi.webChannel) {
-      Log.info(`迅雷凭据：网页通道 token=${text.length} deviceId=${XunleiApi.webDeviceId.length} ` +
-        `captcha=${XunleiApi.webCaptchaToken.length}`);
+    if (XunleiApi.webChannel && XunleiApi.webDeviceId.length !== 32) {
+      // 正常登录不打日志（tokenOf 每次调用都会走这里）；只有 deviceId 长度不对才值得看一眼：
+      // 按网页规则它恒为 32 位（deviceSign 点号后前 32 位），不是 32 位说明抓取又跑偏了
+      Log.warn(`迅雷网页 deviceId 异常：${XunleiApi.webDeviceId.length}位（应为 32 位），` +
+        `token=${text.length}位 captcha=${XunleiApi.webCaptchaToken.length}位`);
     }
 
     if (text.length > 0 && XunleiApi.currentUserId.length === 0) {
       const sub: string = this.jwtSub(text);
       if (sub.length > 0) {
         XunleiApi.currentUserId = sub;
+      }
+    }
+    return text;
+  }
+
+  /**
+   * 网页 deviceId 归一化——与 pan.xunlei.com 自己的算法逐字一致。
+   *
+   * 来源（static-pan.xunlei.com 打包产物里的 `$()`）：
+   * ```js
+   * var e = M("deviceid") || <随机 32 位>;      // M() 读 document.cookie
+   * return /\./.test(e) && e.length > 32 ? e.split(".")[1].slice(0,32) : e;
+   * ```
+   * 即 `deviceid` Cookie / `credentials_*.device_id` 形如 `div101.<32位设备号><哈希>`
+   * （真机实测 70 字符）时，设备号是**点后前 32 位**。
+   *
+   * 不归一化会怎样：把 70 字符整串或换成的 XLA_CI 当设备号发给服务端，
+   * token 与 captcha 都对不上 → `HTTP 401 unauthenticated` / `HTTP 400 captcha_invalid`。
+   * 这个函数对已经是 32 位、不含点号的值是**幂等**的（老凭据不会因此变坏）。
+   */
+  private static normalizeWebDeviceId(raw: string): string {
+    const text: string = raw.trim();
+    if (text.indexOf('.') >= 0 && text.length > 32) {
+      const segments: string[] = text.split('.');
+      if (segments.length > 1 && segments[1].length > 0) {
+        return segments[1].substring(0, 32);
       }
     }
     return text;

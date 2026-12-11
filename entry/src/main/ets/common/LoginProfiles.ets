@@ -150,28 +150,52 @@ export class LoginProfiles {
    *
    * 为什么不能只取 access_token：网页版 token 必须配**网页** client_id + 网页 deviceId
    * 走网页 captcha 通道，否则 pan 接口回 `captcha_invalid`（真机表现为「接口错误 验证码无效」）。
-   * deviceId 取自 localStorage 里的 credentials 对象或 `deviceid` Cookie；
+   *
+   * deviceId 的取法与 pan.xunlei.com 自己的算法**必须逐字一致**（来源：网页打包产物里的 `$()`）：
+   * ```js
+   * var e = M("deviceid") || <随机 32 位>;           // M() 读 document.cookie
+   * return /\./.test(e) && e.length > 32 ? e.split(".")[1].slice(0,32) : e;
+   * ```
+   * 即 `deviceid` Cookie 形如 `div101.<32位设备号><哈希>`（实测 70 字符）时取**点后前 32 位**。
+   * 老实现是「不是 32 位就换成 XLA_CI」，把设备号换成了另一个 id，真机日志实证：
+   * `HTTP 401 unauthenticated`（旧 token）/ `HTTP 400 captcha_invalid`（重登后）。
+   *
    * captcha 取自 `captcha_*`（网页自己维护，可能为空，空了就由客户端现签）。
    */
   static xunleiScript(): string {
     return `(function(){try{` +
-      `var tok='',dev='',cap='';` +
+      `var tok='',dev='',cap='',bestExp=-1;` +
+      // 多个 credentials_* 并存时取 exp 最大的那个：老实现取「第一个」，
+      // 页面里留着一个过期 token 就会一直 401（真机：页面显示已登录、App 判未登录）
+      `var expOf=function(t){try{var p=t.split('.')[1];if(!p){return 0;}` +
+      `p=p.replace(/-/g,'+').replace(/_/g,'/');while(p.length%4){p=p+'=';}` +
+      `var o=JSON.parse(atob(p));return o&&o.exp?Number(o.exp):0;}catch(e){return 0;}};` +
       `for(var i=0;i<window.localStorage.length;i++){` +
       `var k=window.localStorage.key(i);if(!k){continue;}` +
-      `if(k.indexOf('credentials_')===0&&!tok){` +
+      `if(k.indexOf('credentials_')===0){` +
       `var v=window.localStorage.getItem(k)||'';` +
       `try{var o=JSON.parse(v);` +
-      `if(o&&o.access_token){tok=String(o.access_token);dev=String(o.device_id||o.deviceId||'');` +
-      `cap=String(o.captcha_token||'');}}` +
-      `catch(e){if(v.length>40){tok=v;}}}}` +
+      `if(o&&o.access_token){var t=String(o.access_token);var ex=expOf(t);` +
+      `if(!tok||ex>bestExp){bestExp=ex;tok=t;dev=String(o.device_id||o.deviceId||'');` +
+      `cap=String(o.captcha_token||'');}}}` +
+      `catch(e){if(v.length>40&&!tok){tok=v;}}}}` +
       `for(var j=0;j<window.localStorage.length;j++){` +
       `var ck=window.localStorage.key(j);if(!ck){continue;}` +
       `if(ck.indexOf('captcha_')===0){` +
       `var cv=window.localStorage.getItem(ck)||'';` +
-      `try{var co=JSON.parse(cv);cap=String(co.captcha_token||co.token||'');}catch(e){cap=cv;}` +
+      // 网页 SDK 存的是 {token, expires_at}（expires_at = now + (expires_in-30)s）。
+      // 老实现不看过期时间，把早已失效的 token 当有效值交出去，服务端必回 captcha_invalid
+      // （真机日志：第一次 pan 请求 400 验证码无效，重试自签才通）。
+      `try{var co=JSON.parse(cv);var ct=String(co.captcha_token||co.token||'');` +
+      `var cx=co.expires_at?Date.parse(co.expires_at):0;` +
+      `if(ct&&cx>Date.now()+5000){cap=ct;}}catch(e){}` +
       `if(cap){break;}}}` +
       `if(!dev){var m=document.cookie.match(/(?:^|;\\s*)deviceid=([^;]+)/);` +
       `if(m){dev=decodeURIComponent(m[1]);}}` +
+      // ★ 网页规则：div101.「设备号」「哈希」→ 取点后前 32 位（见上方注释里的 $()）
+      `if(dev.indexOf('.')>=0&&dev.length>32){var sp=dev.split('.');` +
+      `if(sp.length>1&&sp[1].length>0){dev=sp[1].slice(0,32);}}` +
+      // 仍不是 32 位才退回 XLA_CI（网页 client 实例 id，只是兜底，不能当主选）
       `if(dev.length!==32){` +
       `var c=document.cookie.match(/(?:^|;\\s*)XLA_CI=([^;]+)/);` +
       `if(c){var cid=decodeURIComponent(c[1]);if(cid.length===32){dev=cid;}}}` +

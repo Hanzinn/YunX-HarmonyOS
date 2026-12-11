@@ -9,7 +9,7 @@ import { promptAction } from '@kit.ArkUI';
 import { Log } from '../common/Log';
 import { BookmarkItem, BookmarkStore } from '../common/BookmarkStore';
 import { SettingsStore } from '../common/SettingsStore';
-import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
+import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT, onContentScroll, setTabBarVisible } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
 import { DownloadEngine } from '../download/DownloadEngine';
 import { DownloadEntry, ShareDetail, ShareFile } from '../model/ShareModels';
@@ -83,15 +83,22 @@ export struct ResolveView {
     Column() {
       this.header()
       Scroll() {
-        Column({ space: 14 }) {
+        Column({ space: 16 }) {
           this.inputCard()
           if (this.needLogin) {
             this.loginBanner()
           }
-          // 解析结果已拿到后固定显示查看入口（不随弹窗开关隐藏）
-          if (this.detail !== null && this.files.length > 0) {
-            this.reopenBanner()
+          // 解析结果卡片位：**高度写死**，没解析时也占住这段间隙，
+          // 解析完成后卡片出现在这里，平台列表不会往下跳（用户要求「间隙一直保留」）
+          Column() {
+            if (this.detail !== null && this.files.length > 0) {
+              this.resultCard()
+            }
           }
+          .width('100%')
+          .height(56)
+          .justifyContent(FlexAlign.Center)
+
           if (this.video !== null) {
             this.videoCard()
           }
@@ -103,6 +110,15 @@ export struct ResolveView {
       .layoutWeight(1)
       .scrollBar(BarState.Off)
       .align(Alignment.Top)
+      // 底栏显隐：上滑看更多 → 隐藏；下拉 / 滚到顶底 → 立刻恢复
+      .onScroll((xOffset: number, yOffset: number) => {
+        onContentScroll(yOffset);
+      })
+      .onScrollEdge((side: Edge) => {
+        if (side === Edge.Top || side === Edge.Bottom) {
+          setTabBarVisible(true);
+        }
+      })
     }
     .width('100%')
     .height('100%')
@@ -125,16 +141,21 @@ export struct ResolveView {
 
   @Builder
   sheetBuilder() {
+    // ★ 切内容时**先置新标志、再清旧标志**（顺序不能反）：
+    //   bindSheet 的可见性是所有 showXxx 的「或」，先置新标志时「或」始终为 true，
+    //   不会触发关闭动画 → onDisappear 不会来清场；反过来（先清后置）就会出现
+    //   「弹一下又自动关闭」的竞态（历史记录点一条、迅雷网页模式读回文件都踩过）。
+    //   这里的顺序只是渲染优先级：同时为 true 时谁先渲染。
     if (this.showLogin) {
       this.loginSheetBuilder()
+    } else if (this.showFiles) {
+      this.filesSheet()
     } else if (this.showBookmarks) {
       this.bookmarksSheet()
     } else if (this.showDouyinWeb) {
       this.douyinWebSheetBuilder()
-    } else if (this.showXunleiWeb) {
-      this.xunleiWebSheetBuilder()
     } else {
-      this.filesSheet()
+      this.xunleiWebSheetBuilder()
     }
   }
 
@@ -165,8 +186,9 @@ export struct ResolveView {
         this.files = detail.files;
         this.dirStack = [];
         this.parsed = null;
-        this.showXunleiWeb = false;
+        // 同样「先置新、再清旧」：可见性「或」全程为 true，不会走关闭动画
         this.showFiles = true;
+        this.showXunleiWeb = false;
         this.statusText = '';
         this.toast(`迅雷网页模式：读到 ${detail.files.length} 项`);
       },
@@ -176,36 +198,60 @@ export struct ResolveView {
     })
   }
 
-  /** 弹窗关闭后的重新入口（不占卡片，一行就够） */
+  /**
+   * 解析结果卡片：显示**文件名**（单文件直接用名字，多文件用「第一个 等 N 项」），点整卡进文件弹窗。
+   * 放在输入区与平台列表之间的固定槽位里 —— 没解析时槽位空着，解析完成后卡片出现在同一位置。
+   */
   @Builder
-  reopenBanner() {
-    Row({ space: 8 }) {
+  resultCard() {
+    Row({ space: 10 }) {
       Image(platformLogo(this.parsed === null ? SharePlatform.QUARK : this.parsed.platform))
-        .width(20)
-        .height(20)
-        .borderRadius(5)
-      Text(`${this.platformTitle()} · ${this.files.length} 项`)
-        .fontSize(Type.sub)
-        .fontColor(AppTheme.textPrimary(this.isDark))
-        .layoutWeight(1)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Button('查看')
-        .fontSize(Type.cap)
+        .width(28)
         .height(28)
-        .padding({ left: 14, right: 14 })
-        .backgroundColor(AppTheme.chipBg(this.isDark))
-        .fontColor($r('app.color.brand_primary'))
-        .borderRadius(14)
-        .onClick(() => {
-          this.showFiles = true;
-        })
+        .borderRadius(8)
+      Column({ space: 2 }) {
+        Text(this.resultName())
+          .fontSize(Type.sub)
+          .fontWeight(Weight.medium)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+        Text(`${this.platformTitle()} · ${this.files.length} 项 · 点击查看`)
+          .fontSize(Type.cap)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .width(18)
+        .height(18)
+        .fontColor([AppTheme.textSecondary(this.isDark)])
     }
     .width('100%')
-    .padding({ left: 14, right: 10, top: 10, bottom: 10 })
+    .padding({ left: 12, right: 8, top: 8, bottom: 8 })
     .backgroundColor(AppTheme.cardBg(this.isDark))
     .borderRadius(14)
     .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+    .onClick(() => {
+      this.showFiles = true;
+    })
+  }
+
+  /** 结果卡片上显示的文件名 */
+  private resultName(): string {
+    if (this.files.length === 0) {
+      return '';
+    }
+    const first: string = this.files[0].name;
+    if (this.files.length === 1) {
+      return first.length > 0 ? first : this.platformTitle();
+    }
+    return `${first} 等 ${this.files.length} 项`;
   }
 
   /** 状态文案一变就弹 toast：进度提示不占布局，也不再遮挡内容 */
@@ -263,9 +309,9 @@ export struct ResolveView {
             .fontWeight(Weight.medium)
             .fontColor(AppTheme.textPrimary(this.isDark))
         }
-        .padding({ left: 10, right: 12, top: 6, bottom: 6 })
+        .padding({ left: 11, right: 13, top: 7, bottom: 7 })
         .backgroundColor(AppTheme.cardBg(this.isDark))
-        .borderRadius(16)
+        .borderRadius(17)
         .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
         .onClick(() => {
           this.clearInputFocus();
@@ -406,11 +452,7 @@ export struct ResolveView {
       .width('100%')
     }
     .width('100%')
-    .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(18)
-    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
-    .shadow({ radius: 16, color: AppTheme.cardShadow(this.isDark), offsetY: 4 })
-    .padding(16)
+    // 去掉卡片外圈（底色/描边/圆角/阴影/内距）：输入框与按钮直接铺到内容宽度两侧
     // 入场：输入卡片淡入 + 轻微上浮
     .opacity(this.cardAppeared ? 1 : 0)
     .translate({ y: this.cardAppeared ? 0 : 12 })
@@ -556,7 +598,8 @@ export struct ResolveView {
                     if (bm.pwd.length > 0) {
                       this.pwdInput = bm.pwd;
                     }
-                    this.showBookmarks = false;
+                    // 这里不清 showBookmarks：由 openShare() 在**置好 showFiles 之后**再清，
+                    // 若在这里先关弹窗，onDisappear 会把随后的 showFiles 一起清掉（闪一下就没了）
                     this.doParse();
                   })
 
@@ -883,44 +926,40 @@ export struct ResolveView {
 
   @Builder
   platformGrid() {
-    Column({ space: 10 }) {
-      Row() {
-        Text('支持的网盘（点击登录）')
-          .fontSize(Type.sub)
-          .fontWeight(Weight.medium)
-          .fontColor(AppTheme.textSecondary(this.isDark))
-          .layoutWeight(1)
-        Text(`${PlatformRegistry.allPlatforms().length} 个网盘/源 · 7 个视频站`)
-          .fontSize(Type.cap)
-          .fontColor(AppTheme.textSecondary(this.isDark))
-      }
-      .width('100%')
-      .padding({ left: 4, right: 4 })
+    Column({ space: 8 }) {
+      // 与下方「视频与图集：…」同一档字号（Type.cap），靠字重 + 次级色区分层级；
+      // 右侧的「N 个网盘/源 · 7 个视频站」计数按用户要求去掉（行太长、信息也冗余）
+      Text('支持的网盘（点击登录）')
+        .fontSize(Type.cap)
+        .fontWeight(Weight.medium)
+        .fontColor(AppTheme.textSecondary(this.isDark))
+        .width('100%')
+        .padding({ left: 4 })
 
+      // 左对齐、按名字长短给宽度：短名短、长名长（5 字一定比 6 字窄），不再按档位拉齐
       Flex({ wrap: FlexWrap.Wrap }) {
-        ForEach(PlatformRegistry.allPlatforms(), (p: SharePlatform) => {
-          Row({ space: 5 }) {
+        ForEach(ResolveView.sortedPlatforms(), (p: SharePlatform) => {
+          Row({ space: 3 }) {
             Image(platformLogo(p))
-              .width(14)
-              .height(14)
-              .borderRadius(4)
+              .width(11)
+              .height(11)
+              .borderRadius(3)
             Text(platformDisplayName(p))
               .fontSize(Type.cap)
               .fontColor(AppTheme.textPrimary(this.isDark))
-            if (SettingsStore.get().getCookie(p).length > 0) {
-              SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
-                .fontSize(10)
-                .fontColor([$r('app.color.success')])
-            }
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
-          .padding({ left: 8, right: 10, top: 5, bottom: 5 })
-          .margin({ right: 6, bottom: 6 })
+          .width(ResolveView.chipWidthOf(platformDisplayName(p)))
+          .padding({ left: 5, right: 4, top: 3, bottom: 3 })
+          .margin({ right: 4, bottom: 4 })
           .backgroundColor(AppTheme.cardBg(this.isDark))
-          .borderRadius(12)
+          .borderRadius(9)
           .border({
-            width: 1,
+            // 已登录用实心绿描边（1.2vp：比普通描边清楚，又不像 2vp 那样抢眼）
+            width: SettingsStore.get().getCookie(p).length > 0 ? 1.2 : 1,
             color: SettingsStore.get().getCookie(p).length > 0
-              ? AppTheme.successBg(this.isDark) : AppTheme.cardBorder(this.isDark)
+              ? $r('app.color.success') : AppTheme.cardBorder(this.isDark)
           })
           .onClick(() => {
             this.loginPlatform = p;
@@ -942,6 +981,41 @@ export struct ResolveView {
 
   private bottomPad(): number {
     return contentBottomPad(this.navBarH);
+  }
+
+  /** 展示名宽度（中文按 1em、ASCII 按 0.6em 估），用来算胶囊宽度 */
+  private static nameUnits(name: string): number {
+    let units: number = 0;
+    for (let i = 0; i < name.length; i++) {
+      units += name.charCodeAt(i) < 128 ? 0.6 : 1;
+    }
+    return units;
+  }
+
+  /** 平台顺序：短名在前（一行 4 个），5~6 个字的排到最后（那行可以长一点） */
+  private static sortedPlatforms(): SharePlatform[] {
+    const all: SharePlatform[] = PlatformRegistry.allPlatforms();
+    const copy: SharePlatform[] = [];
+    for (let i = 0; i < all.length; i++) {
+      copy.push(all[i]);
+    }
+    copy.sort((a: SharePlatform, b: SharePlatform) => {
+      const d: number = ResolveView.nameUnits(platformDisplayName(a)) -
+        ResolveView.nameUnits(platformDisplayName(b));
+      return d === 0 ? 0 : (d > 0 ? 1 : -1);
+    });
+    return copy;
+  }
+
+  /**
+   * 胶囊宽度：**除「小飞机网盘」(5 字) 与「蓝奏云优享版」(6 字) 外，一律按 4 字宽**，
+   * 视觉上是一排整齐的方阵；那两颗按各自名字放宽，且排在最后一行（5 字比 6 字窄）。
+   * 宽度 = 文字宽 + 前图标 11 + 间距 3 + 左右内距 9 + 描边 4。
+   */
+  private static chipWidthOf(name: string): number {
+    const units: number = ResolveView.nameUnits(name);
+    const chars: number = units > 4.5 ? units : 4;
+    return Math.ceil(chars * Type.cap) + 27;
   }
 
   /** 主标题：只显示网盘名称，简洁大气 */
@@ -1069,6 +1143,11 @@ export struct ResolveView {
       if (text === this.lastAutoClipText || text === this.input) {
         return;
       }
+      // 只对「像一条分享链接」的内容自动识别：复制一整段日志/文档时里面也可能夹着链接，
+      // 但那不是用户想解析的东西（真机：复制调试日志 → 打开 App 被识别成蓝奏云链接）
+      if (!ResolveView.looksLikeShareText(text)) {
+        return;
+      }
       const p = ShareLinkParser.parse(text);
       if (p !== null) {
         this.lastAutoClipText = text;
@@ -1185,7 +1264,13 @@ export struct ResolveView {
           share.pwd
         );
         // 解析成功直接弹窗展示文件，不再往页面里插卡片
+        // ★ 顺序很重要：**先置 showFiles 再清旧标志**。bindSheet 的可见性是所有标志的「或」，
+        //   先置新标志时「或」始终为 true → 不会触发关闭动画 → onDisappear 不会来清场；
+        //   反过来（先清后置）就会出现「弹一下又自动关闭」的竞态。
         this.showFiles = true;
+        this.showBookmarks = false;
+        this.showXunleiWeb = false;
+        this.showDouyinWeb = false;
       }
       this.needLogin = false;
     } catch (e) {
@@ -1279,7 +1364,9 @@ export struct ResolveView {
       if (entry.name.length === 0) {
         entry.name = item.name;
       }
-      this.enqueue(entry, item.name);
+      // 用取链接口给的文件名：分享页里的名字常常是占位（蓝奏单文件分享就是「文件」，
+      // 没有后缀），真实文件名只有取链响应里才有（蓝奏的 inf、CDN 的 Content-Disposition）
+      this.enqueue(entry, entry.name);
       this.statusText = '';
     } catch (e) {
       const err = e as Error;
@@ -1289,8 +1376,9 @@ export struct ResolveView {
           err.message.indexOf('captcha') >= 0 || err.message.indexOf('转存') >= 0)) {
         this.xunleiWebShareId = this.detail.shareId;
         this.xunleiWebUrl = `https://pan.xunlei.com/s/${this.detail.shareId}`;
-        this.showFiles = false;
+        // 先置 showXunleiWeb 再清 showFiles：可见性「或」全程为 true，不会触发 onDisappear
         this.showXunleiWeb = true;
+        this.showFiles = false;
         this.toast('迅雷直链接口受限，已为您打开网页版可直接下载');
       } else {
         this.statusText = `获取下载直链失败：${err.message}`;
@@ -1323,7 +1411,8 @@ export struct ResolveView {
       if (entry.name.length === 0) {
         entry.name = item.name;
       }
-      this.enqueue(entry, item.name);
+      // 同上：优先用取链接口给的真实文件名
+      this.enqueue(entry, entry.name);
       this.statusText = '';
     } catch (e) {
       const err = e as Error;
@@ -1333,8 +1422,9 @@ export struct ResolveView {
           err.message.indexOf('captcha') >= 0 || err.message.indexOf('转存') >= 0)) {
         this.xunleiWebShareId = this.detail.shareId;
         this.xunleiWebUrl = `https://pan.xunlei.com/s/${this.detail.shareId}`;
-        this.showFiles = false;
+        // 先置 showXunleiWeb 再清 showFiles：可见性「或」全程为 true，不会触发 onDisappear
         this.showXunleiWeb = true;
+        this.showFiles = false;
         this.toast('迅雷直链接口受限，已为您打开网页版可直接下载');
       } else {
         this.statusText = `获取下载直链失败：${err.message}`;
@@ -1356,6 +1446,30 @@ export struct ResolveView {
     this.enqueue(entry, `${entry.name}_${index + 1}.${ResolveView.extOf(media.url, suffix)}`);
   }
 
+  /**
+   * 剪贴板内容是否「像一条分享链接」。
+   *
+   * 自动识别只在 App 回前台时跑一次，条件必须收紧：复制一整段调试日志/文档时，
+   * 里面常常夹着一条分享链接（例如「蓝奏云分享会话未命中缓存，重新落地：https://…」），
+   * 不该被当成用户想解析的东西。分享文案通常就一行链接，或「标题 + 链接」两行。
+   */
+  private static looksLikeShareText(text: string): boolean {
+    const trimmed: string = text.trim();
+    if (trimmed.length === 0 || trimmed.length > 300) {
+      return false;
+    }
+    let lines: number = 1;
+    for (let i = 0; i < trimmed.length; i++) {
+      if (trimmed.charAt(i) === '\n') {
+        lines++;
+        if (lines > 3) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   /** 从直链里取扩展名，取不到用兜底值 */
   private static extOf(url: string, fallback: string): string {
     const clean: string = url.split('?')[0];
@@ -1373,8 +1487,9 @@ export struct ResolveView {
   private enqueue(entry: DownloadEntry, fileName: string): void {
     const engine = DownloadEngine.get();
     const task = engine.create(entry, fileName);
-    Log.info(`[DL] 入队 ${fileName} size=${entry.size} → start(${task.id})`);
+    // 打 task.name 而不是 fileName：同名文件会被加 (1)/(2) 后缀，日志要跟落盘名一致
+    Log.info(`[DL] 入队 ${task.name} size=${entry.size} → start(${task.id})`);
     engine.start(task.id);
-    this.toast(`已开始下载 ${fileName}`);
+    this.toast(`已开始下载 ${task.name}`);
   }
 }

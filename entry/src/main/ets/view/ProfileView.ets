@@ -11,7 +11,7 @@
  */
 
 import { router } from '@kit.ArkUI';
-import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
+import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT, onContentScroll, setTabBarVisible } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
 import { PlatformRegistry } from '../platform/PlatformRegistry';
 import { VideoPlatform } from '../platform/NetdiskApi';
@@ -62,6 +62,15 @@ export struct ProfileView {
       .layoutWeight(1)
       .scrollBar(BarState.Off)
       .align(Alignment.Top)
+      // 底栏显隐：上滑看更多 → 隐藏；下拉 / 滚到顶底 → 立刻恢复
+      .onScroll((xOffset: number, yOffset: number) => {
+        onContentScroll(yOffset);
+      })
+      .onScrollEdge((side: Edge) => {
+        if (side === Edge.Top || side === Edge.Bottom) {
+          setTabBarVisible(true);
+        }
+      })
     }
     .width('100%')
     .height('100%')
@@ -118,6 +127,10 @@ export struct ProfileView {
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
+        // 标题与副标题区域整块可点：直接进账号管理，不用非得去点右边的小按钮
+        .onClick(() => {
+          router.pushUrl({ url: 'pages/AccountsPage' });
+        })
 
         Button() {
           Row({ space: 4 }) {
@@ -131,17 +144,17 @@ export struct ProfileView {
           }
         }
         .height(28)
-        .padding({ left: 11, right: 9 })
-        .backgroundColor(AppTheme.brandTint(this.isDark))
-        .borderRadius(14)
+        .padding({ left: 6, right: 2 })
+        // 无底色：纯文字 + 箭头，不再是一颗胶囊按钮
+        .backgroundColor(Color.Transparent)
         .onClick(() => {
           router.pushUrl({ url: 'pages/AccountsPage' });
         })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 13, bottom: 11 })
+      .padding({ left: 4, right: 4, top: 12, bottom: 10 })
 
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16, right: 16 })
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 4, right: 4 })
 
       // 第二层：网盘 + 视频平台合并同一行（直接内联避免 @Builder 按值传参不刷新）
       Row({ space: 12 }) {
@@ -153,19 +166,19 @@ export struct ProfileView {
           Stack({ alignContent: Alignment.Start }) {
             Row()
               .width('100%')
-              .height(8)
+              .height(5)
               .backgroundColor(AppTheme.divider(this.isDark))
               .borderRadius(4)
             if (this.netdiskCount > 0) {
               Row()
                 .width(`${Math.max(18, Math.round(this.netdiskCount / Math.max(1, PlatformRegistry.allPlatforms().length) * 100))}%`)
-                .height(8)
+                .height(5)
                 .backgroundColor($r('app.color.brand_primary'))
                 .borderRadius(4)
             }
           }
-          .width(36)
-          .height(8)
+          .width(56)
+          .height(5)
           .borderRadius(4)
           .clip(true)
 
@@ -189,19 +202,19 @@ export struct ProfileView {
           Stack({ alignContent: Alignment.Start }) {
             Row()
               .width('100%')
-              .height(8)
+              .height(5)
               .backgroundColor(AppTheme.divider(this.isDark))
               .borderRadius(4)
             if (this.videoCount > 0) {
               Row()
                 .width(`${Math.max(18, Math.round(this.videoCount / Math.max(1, this.videoPlatforms().length) * 100))}%`)
-                .height(8)
+                .height(5)
                 .backgroundColor($r('app.color.brand_primary'))
                 .borderRadius(4)
             }
           }
-          .width(36)
-          .height(8)
+          .width(56)
+          .height(5)
           .borderRadius(4)
           .clip(true)
 
@@ -213,14 +226,11 @@ export struct ProfileView {
         .layoutWeight(1)
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+      // 左内距 50 = 图标 34 + 间距 12 + 页边距 4：网盘 / 视频与「账号中心」标题左对齐
+      .padding({ left: 50, right: 4, top: 10, bottom: 10 })
     }
     .width('100%')
-    .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(18)
-    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
-    .shadow({ radius: 14, color: AppTheme.cardShadow(this.isDark), offsetY: 3 })
-    .clip(true)
+    // 化繁为简：不要卡片底 / 描边 / 圆角 / 阴影，直接平铺，靠分隔线分组
   }
 
   /** 个人云盘 / 设置 / 调试日志 / 关于 */
@@ -231,28 +241,24 @@ export struct ProfileView {
         '个人云盘', '浏览个人网盘文件、容量配额、新建/重命名/删除', () => {
         router.pushUrl({ url: 'pages/CloudDrivePage' });
       })
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 62 })
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 50 })
       this.entryRow($r('sys.symbol.gearshape_fill'), '#4C8BF5', 0,
         '设置', '外观、下载并发、分片大小、剪贴板', () => {
         router.pushUrl({ url: 'pages/SettingsPage' });
       })
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 62 })
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 50 })
       this.entryRow($r('sys.symbol.doc_text_fill'), '#D97706', 1,
         '调试日志', '查看解析与下载过程，可复制或导出', () => {
         router.pushUrl({ url: 'pages/DebugLogPage' });
       })
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 62 })
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 50 })
       this.entryRow($r('sys.symbol.info_circle_fill'), '#059669', 2,
         '关于', '版本信息、上游对照与开源许可', () => {
         router.pushUrl({ url: 'pages/AboutPage' });
       })
     }
     .width('100%')
-    .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(18)
-    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
-    .shadow({ radius: 14, color: AppTheme.cardShadow(this.isDark), offsetY: 3 })
-    .clip(true)
+    // 化繁为简：不要卡片底 / 描边 / 圆角 / 阴影，直接平铺，靠分隔线分组
   }
 
   private entryIconBg(kind: number): string {
@@ -295,7 +301,7 @@ export struct ProfileView {
         .fontColor([AppTheme.textSecondary(this.isDark)])
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+    .padding({ left: 4, right: 4, top: 13, bottom: 13 })
     .onClick(() => {
       onTap();
     })
