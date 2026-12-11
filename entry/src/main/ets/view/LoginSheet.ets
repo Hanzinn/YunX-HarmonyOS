@@ -18,6 +18,8 @@ import { webview } from '@kit.ArkWeb';
 import { promptAction } from '@kit.ArkUI';
 import { Log } from '../common/Log';
 import { LoginProfile, LoginProfiles } from '../common/LoginProfiles';
+import { SettingsStore } from '../common/SettingsStore';
+import { AccountMonitor } from '../common/AccountMonitor';
 import { AppTheme } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
 import { platformDisplayName, platformLogo, SharePlatform } from '../model/Platform';
@@ -60,6 +62,10 @@ export struct LoginSheet {
 
   aboutToAppear(): void {
     this.profile = LoginProfiles.of(this.platform);
+    // 已退出登录的平台，打开登录页前先清掉 WebView 里残留的旧 Cookie / localStorage，防止自动复登原账号
+    if (SettingsStore.get().getCookie(this.platform).length === 0) {
+      LoginSheet.clearPlatformWebState(this.platform);
+    }
     if (this.profile.url.length > 0) {
       this.autoTimer = setInterval(() => {
         if (!this.busy && !this.canForceSave) {
@@ -94,6 +100,9 @@ export struct LoginSheet {
             .mixedMode(MixedMode.All)
             .zoomAccess(true)
             .onControllerAttached(() => {
+              if (SettingsStore.get().getCookie(this.platform).length === 0) {
+                LoginSheet.clearPlatformWebState(this.platform);
+              }
               // userAgent() 属性自 API 10 起废弃，官方要求走 controller.setCustomUserAgent
               try {
                 this.controller.setCustomUserAgent(this.profile.userAgent);
@@ -316,6 +325,7 @@ export struct LoginSheet {
       }
       this.statusText = '登录成功';
       this.statusIsError = false;
+      AccountMonitor.get().markValid(this.platform);
       promptAction.showToast({ message: `${platformDisplayName(this.platform)}登录成功` });
       this.onSaved(credential);
     } catch (e) {
@@ -480,6 +490,54 @@ export struct LoginSheet {
       return text;
     }
     return `https://${text}`;
+  }
+
+  /**
+   * 退出登录时彻底清理该平台在 ArkWeb 里的 Cookie 与 localStorage，
+   * 避免下次打开登录页时直接复用旧会话自动登录回原账号。
+   */
+  static clearPlatformWebState(platform: SharePlatform): void {
+    const profile: LoginProfile = LoginProfiles.of(platform);
+    const urls: string[] = [];
+    const addUrl = (raw: string): void => {
+      const u: string = LoginSheet.normalizeUrl(raw);
+      if (u.length > 0 && urls.indexOf(u) < 0) {
+        urls.push(u);
+      }
+    };
+    addUrl(profile.url);
+    for (let i = 0; i < profile.domains.length; i++) {
+      addUrl(profile.domains[i]);
+    }
+    if (platform === SharePlatform.BAIDU) {
+      addUrl('https://baidu.com');
+      addUrl('https://yun.baidu.com');
+      addUrl('https://wappass.baidu.com');
+    }
+
+    // 所有已登录账号的凭据均保存在 SettingsStore 中，退出登录时直接清空 WebView Cookie 池，
+    // 彻底避免 HttpOnly / SameSite=None / 跨子域 SSO Cookie（如百度 BDUSS_BFESS/PTOKEN）残留导致免密复登。
+    try {
+      webview.WebCookieManager.clearAllCookiesSync();
+    } catch (_e) {
+    }
+
+    for (let i = 0; i < urls.length; i++) {
+      const u: string = urls[i];
+      const hostMatch: RegExpExecArray | null = /^https?:\/\/([^/:?#]+)/i.exec(u);
+      const host: string = hostMatch !== null && hostMatch.length > 1 ? hostMatch[1].toLowerCase() : '';
+      const origin: string = host.length > 0 ? `https://${host}` : u;
+
+      try {
+        webview.WebStorage.deleteOrigin(origin);
+      } catch (_e) {
+      }
+    }
+
+    try {
+      webview.WebCookieManager.saveCookieAsync();
+    } catch (_e) {
+    }
   }
 }
 

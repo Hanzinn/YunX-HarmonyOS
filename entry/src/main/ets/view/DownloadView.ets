@@ -11,9 +11,10 @@
 
 import { promptAction } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { picker, fileIo as fs, fileUri } from '@kit.CoreFileKit';
-import { common } from '@kit.AbilityKit';
+import { fileIo as fs, fileUri } from '@kit.CoreFileKit';
+import { common, Want, wantConstant } from '@kit.AbilityKit';
 import { DownloadEngine, DownloadTask, TaskStatus } from '../download/DownloadEngine';
+import { SettingsStore } from '../common/SettingsStore';
 import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
 
@@ -54,7 +55,19 @@ export struct DownloadView {
     engine.tasks.forEach((t: DownloadTask) => {
       t.recalc();
     });
-    this.tasks = engine.tasks.slice(0);
+    const list = engine.tasks.slice(0);
+    list.sort((a: DownloadTask, b: DownloadTask) => this.statusOrder(a.status) - this.statusOrder(b.status));
+    this.tasks = list;
+  }
+
+  private statusOrder(status: TaskStatus): number {
+    if (status === TaskStatus.DONE) {
+      return 2;
+    }
+    if (status === TaskStatus.FAILED) {
+      return 1;
+    }
+    return 0;
   }
 
   // ---------- 状态分组 ----------
@@ -90,9 +103,9 @@ export struct DownloadView {
         if (this.filteredTasks().length === 0) {
           this.filteredEmptyState()
         } else {
-          List({ space: 10 }) {
+          List({ space: 6 }) {
             if (this.filterIndex === 0) {
-              // 全部：按 进行中 → 已完成 → 失败 分组
+              // 全部：按 进行中 → 失败 → 已完成 分组
               if (this.activeTasks().length > 0) {
                 this.groupTitle(`进行中 (${this.activeTasks().length})`)
                 ForEach(this.activeTasks(), (task: DownloadTask) => {
@@ -102,18 +115,18 @@ export struct DownloadView {
                 }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
               }
 
-              if (this.doneTasks().length > 0) {
-                this.groupTitle(`已完成 (${this.doneTasks().length})`)
-                ForEach(this.doneTasks(), (task: DownloadTask) => {
+              if (this.failedTasks().length > 0) {
+                this.groupTitle(`失败 (${this.failedTasks().length})`)
+                ForEach(this.failedTasks(), (task: DownloadTask) => {
                   ListItem() {
                     this.taskCard(task)
                   }
                 }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
               }
 
-              if (this.failedTasks().length > 0) {
-                this.groupTitle(`失败 (${this.failedTasks().length})`)
-                ForEach(this.failedTasks(), (task: DownloadTask) => {
+              if (this.doneTasks().length > 0) {
+                this.groupTitle(`已完成 (${this.doneTasks().length})`)
+                ForEach(this.doneTasks(), (task: DownloadTask) => {
                   ListItem() {
                     this.taskCard(task)
                   }
@@ -244,18 +257,37 @@ export struct DownloadView {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        if (this.activeTasks().length > 0) {
-          Button('全部暂停')
-            .fontSize(Type.sub)
-            .height(30)
-            .padding({ left: 14, right: 14 })
-            .backgroundColor(AppTheme.chipBg(this.isDark))
-            .fontColor(AppTheme.textPrimary(this.isDark))
-            .borderRadius(15)
-            .onClick(() => {
-              DownloadEngine.get().pauseAll();
-              this.refresh();
-            })
+        Row({ space: 8 }) {
+          if (this.activeTasks().length > 0) {
+            Button('全部暂停')
+              .fontSize(Type.sub)
+              .height(30)
+              .padding({ left: 14, right: 14 })
+              .backgroundColor(AppTheme.chipBg(this.isDark))
+              .fontColor(AppTheme.textPrimary(this.isDark))
+              .borderRadius(15)
+              .onClick(() => {
+                DownloadEngine.get().pauseAll();
+                this.refresh();
+              })
+          }
+
+          Row({ space: 6 }) {
+            SymbolGlyph($r('sys.symbol.folder_fill'))
+              .fontSize(15)
+              .fontColor([AppTheme.textPrimary(this.isDark)])
+            Text('下载目录')
+              .fontSize(Type.cap)
+              .fontWeight(Weight.medium)
+              .fontColor(AppTheme.textPrimary(this.isDark))
+          }
+          .padding({ left: 10, right: 12, top: 6, bottom: 6 })
+          .backgroundColor(AppTheme.cardBg(this.isDark))
+          .borderRadius(16)
+          .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+          .onClick(() => {
+            this.openDownloadDir();
+          })
         }
       }
       .width('100%')
@@ -312,11 +344,11 @@ export struct DownloadView {
 
   @Builder
   taskCard(task: DownloadTask) {
-    Column({ space: 8 }) {
-      Row({ space: 10 }) {
+    Column({ space: 3 }) {
+      Row({ space: 8 }) {
         this.statusBadge(task)
 
-        Column({ space: 2 }) {
+        Column({ space: 1 }) {
           Text(task.name)
             .fontSize(Type.body)
             .fontWeight(FontWeight.Medium)
@@ -331,6 +363,11 @@ export struct DownloadView {
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
+        .onClick(() => {
+          if (task.status === TaskStatus.DONE) {
+            this.openWithSystemApp(task);
+          }
+        })
 
         if (task.status !== TaskStatus.DONE) {
           Text(task.sizeKnown() ? `${task.progress()}%` : '—')
@@ -346,7 +383,7 @@ export struct DownloadView {
         if (task.sizeKnown()) {
           Progress({ value: task.progress(), total: 100, type: ProgressType.Linear })
             .width('100%')
-            .height(4)
+            .height(3)
             .color(this.visualOf(task).color)
             .backgroundColor(AppTheme.divider(this.isDark))
             .borderRadius(2)
@@ -376,7 +413,7 @@ export struct DownloadView {
               .fontWeight(Weight.medium)
               .fontColor($r('app.color.brand_primary'))
           }
-          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .padding({ left: 7, right: 7, top: 2, bottom: 2 })
           .backgroundColor(AppTheme.brandTint(this.isDark))
           .borderRadius(8)
           Blank().layoutWeight(1)
@@ -385,7 +422,7 @@ export struct DownloadView {
             .fontSize(Type.cap)
             .fontWeight(Weight.medium)
             .fontColor(this.visualOf(task).color)
-            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .padding({ left: 7, right: 7, top: 2, bottom: 2 })
             .backgroundColor(this.badgeBg(task))
             .borderRadius(8)
           Blank().layoutWeight(1)
@@ -406,17 +443,12 @@ export struct DownloadView {
           }, false, true)
         }
 
-        // 已完成：支持预览（图片/视频）与导出到公共下载目录
-        if (task.status === TaskStatus.DONE) {
-          if (this.isPreviewable(task.name)) {
-            this.iconAction($r('sys.symbol.play_circle'), '预览', () => {
-              this.previewTaskItem = task;
-              this.showPreview = true;
-            }, false, true)
-          }
-          this.iconAction($r('sys.symbol.folder_fill'), '导出', () => {
-            this.exportToPublic(task);
-          })
+        // 已完成：支持应用内预览（图片/视频）
+        if (task.status === TaskStatus.DONE && this.isPreviewable(task.name)) {
+          this.iconAction($r('sys.symbol.play_circle'), '预览', () => {
+            this.previewTaskItem = task;
+            this.showPreview = true;
+          }, false, true)
         }
 
         // 复制直链（浏览器下载）
@@ -432,9 +464,9 @@ export struct DownloadView {
       .width('100%')
     }
     .width('100%')
-    .padding(14)
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
     .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(16)
+    .borderRadius(14)
     .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
     .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
   }
@@ -452,37 +484,36 @@ export struct DownloadView {
     }
   }
 
-  /** 状态徽章：36×36 圆角底 + 16px 图标 */
+  /** 文件类型徽章：28×28 统一底色 + 统一符号色 */
   @Builder
   statusBadge(task: DownloadTask) {
     Column() {
-      SymbolGlyph(this.visualOf(task).icon)
-        .fontSize(Type.head)
-        .fontColor([this.visualOf(task).color])
+      SymbolGlyph(this.fileTypeIcon(task.name))
+        .fontSize(Type.sub)
+        .fontColor([$r('app.color.brand_primary')])
     }
-    .width(36)
-    .height(36)
+    .width(28)
+    .height(28)
     .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.badgeBg(task))
-    .borderRadius(10)
+    .backgroundColor(AppTheme.brandTint(this.isDark))
+    .borderRadius(8)
   }
 
-  /** 图标化次操作：32×32 圆角按钮 + 提示 */
+  /** 图标化次操作：无按钮背景，仅显示图标 */
   @Builder
   iconAction(icon: Resource, tip: string, onTap: () => void, danger: boolean = false,
     primary: boolean = false) {
     Column() {
       SymbolGlyph(icon)
-        .fontSize(Type.body)
+        .fontSize(Type.sub)
         .fontColor([
           primary ? $r('app.color.brand_primary') : (danger ? $r('app.color.danger') : AppTheme.textSecondary(this.isDark))
         ])
     }
-    .width(32)
-    .height(32)
+    .width(24)
+    .height(24)
     .justifyContent(FlexAlign.Center)
-    .backgroundColor(danger ? AppTheme.dangerBg(this.isDark) : (primary ? AppTheme.brandTint(this.isDark) : AppTheme.chipBg(this.isDark)))
-    .borderRadius(9)
+    .backgroundColor(Color.Transparent)
     .onClick(() => {
       onTap();
     })
@@ -665,34 +696,121 @@ export struct DownloadView {
     }
   }
 
-  /** 导出已下载文件到系统公共目录（用户自选保存位置） */
-  private async exportToPublic(task: DownloadTask): Promise<void> {
+  /** 根据文件名后缀返回文件类型图标，未知类型显示问号 */
+  private fileTypeIcon(name: string): Resource {
+    const ext = this.extOf(name);
+    if (ext.length === 0) {
+      return $r('sys.symbol.questionmark_circle');
+    }
+    if ('|jpg|jpeg|png|gif|webp|bmp|svg|heic|'.indexOf(`|${ext}|`) >= 0) {
+      return $r('sys.symbol.camera');
+    }
+    if ('|mp4|mkv|avi|mov|flv|wmv|webm|m3u8|ts|m4v|'.indexOf(`|${ext}|`) >= 0) {
+      return $r('sys.symbol.play_circle');
+    }
+    if ('|mp3|flac|wav|aac|ogg|m4a|opus|wma|'.indexOf(`|${ext}|`) >= 0) {
+      return $r('sys.symbol.waveform');
+    }
+    if ('|zip|rar|7z|tar|gz|bz2|xz|'.indexOf(`|${ext}|`) >= 0) {
+      return $r('sys.symbol.archivebox');
+    }
+    if ('|apk|hap|exe|msi|dmg|pkg|'.indexOf(`|${ext}|`) >= 0) {
+      return $r('sys.symbol.square_grid_2x2');
+    }
+    if ('|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|md|rtf|csv|'.indexOf(`|${ext}|`) >= 0) {
+      return $r('sys.symbol.doc_text');
+    }
+    return $r('sys.symbol.questionmark_circle');
+  }
+
+  private extOf(name: string): string {
+    const dot = name.lastIndexOf('.');
+    return dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';
+  }
+
+  private mimeTypeOf(name: string): string {
+    const ext = this.extOf(name);
+    if (ext === 'apk') {
+      return 'application/vnd.android.package-archive';
+    }
+    if (ext === 'hap') {
+      return 'application/vnd.ohos.hap';
+    }
+    if ('|mp4|mkv|avi|mov|flv|wmv|webm|ts|m4v|'.indexOf(`|${ext}|`) >= 0) {
+      return 'video/*';
+    }
+    if ('|mp3|flac|wav|aac|ogg|m4a|opus|wma|'.indexOf(`|${ext}|`) >= 0) {
+      return 'audio/*';
+    }
+    if ('|jpg|jpeg|png|gif|webp|bmp|svg|heic|'.indexOf(`|${ext}|`) >= 0) {
+      return 'image/*';
+    }
+    if (ext === 'pdf') {
+      return 'application/pdf';
+    }
+    if ('|txt|md|log|csv|json|xml|'.indexOf(`|${ext}|`) >= 0) {
+      return 'text/plain';
+    }
+    if (ext === 'zip') {
+      return 'application/zip';
+    }
+    return '*/*';
+  }
+
+  /** 调用系统应用打开已下载文件（APK 调用安装器、视频调用播放器等） */
+  private async openWithSystemApp(task: DownloadTask): Promise<void> {
     try {
       const ctx = getContext(this) as common.UIAbilityContext;
-      const options = new picker.DocumentSaveOptions();
-      options.newFileNames = [task.name];
-      const documentPicker = new picker.DocumentViewPicker(ctx);
-      const uris: string[] = await documentPicker.save(options);
-      if (uris.length === 0) {
-        return;
-      }
-      const src = fs.openSync(task.savePath, fs.OpenMode.READ_ONLY);
-      const dst = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
-      try {
-        const buf = new ArrayBuffer(256 * 1024);
-        let readLen = fs.readSync(src.fd, buf);
-        while (readLen > 0) {
-          fs.writeSync(dst.fd, buf, { length: readLen });
-          readLen = fs.readSync(src.fd, buf);
-        }
-      } finally {
-        fs.closeSync(src);
-        fs.closeSync(dst);
-      }
-      promptAction.showToast({ message: `已导出：${task.name}` });
+      const uri = fileUri.getUriFromPath(task.savePath);
+      const want: Want = {
+        action: 'ohos.want.action.viewData',
+        uri: uri,
+        type: this.mimeTypeOf(task.name),
+        flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION | wantConstant.Flags.FLAG_AUTH_WRITE_URI_PERMISSION
+      };
+      await ctx.startAbility(want);
     } catch (e) {
       const err = e as Error;
-      promptAction.showToast({ message: `导出失败：${err.message}` });
+      promptAction.showToast({ message: `无法打开文件：${err.message}` });
+    }
+  }
+
+  /** 打开下载保存目录（系统文件管理器直达下载目录） */
+  private async openDownloadDir(): Promise<void> {
+    const dir = SettingsStore.get().saveDir;
+    try {
+      if (!fs.accessSync(dir)) {
+        fs.mkdirSync(dir, true);
+      }
+    } catch (_e) {
+    }
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const uri = fileUri.getUriFromPath(dir);
+    try {
+      await ctx.startAbility({
+        bundleName: 'com.huawei.hmos.filemanager',
+        abilityName: 'MainAbility',
+        action: 'ohos.want.action.viewData',
+        uri: uri,
+        flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION | wantConstant.Flags.FLAG_AUTH_WRITE_URI_PERMISSION,
+        parameters: {
+          'fileUri': uri
+        }
+      });
+    } catch (_e) {
+      try {
+        await ctx.startAbility({
+          action: 'ohos.want.action.viewData',
+          uri: uri,
+          flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION | wantConstant.Flags.FLAG_AUTH_WRITE_URI_PERMISSION,
+          parameters: {
+            'fileUri': uri
+          }
+        });
+      } catch (e2) {
+        const err = e2 as Error;
+        promptAction.showToast({ message: `无法打开目录：${err.message}` });
+      }
     }
   }
 }

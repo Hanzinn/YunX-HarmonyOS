@@ -13,6 +13,7 @@ import { platformDisplayName, platformLogo, SharePlatform } from '../model/Platf
 import { VideoPlatform, videoPlatformDisplayName } from '../platform/NetdiskApi';
 import { PlatformRegistry } from '../platform/PlatformRegistry';
 import { SettingsStore } from '../common/SettingsStore';
+import { AccountMonitor } from '../common/AccountMonitor';
 import { LoginSheet } from '../view/LoginSheet';
 
 @Entry
@@ -20,12 +21,28 @@ import { LoginSheet } from '../view/LoginSheet';
 struct AccountsPage {
   @StorageProp('isDarkMode') isDark: boolean = false;
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
+  @StorageProp('accountStatusTick') statusTick: number = 0;
   @State cookieVersion: number = 0;
   @State showLogin: boolean = false;
   @State loginPlatform: SharePlatform = SharePlatform.QUARK;
   @State showVideoCookie: boolean = false;
   @State editingVideoPlatform: VideoPlatform = VideoPlatform.BILIBILI;
   @State videoCookieInput: string = '';
+
+  aboutToAppear(): void {
+    AccountMonitor.get().checkAll(false);
+  }
+
+  private async runManualCheck(): Promise<void> {
+    const summary = await AccountMonitor.get().checkAll(true);
+    if (summary.total === 0) {
+      promptAction.showToast({ message: '当前没有已登录的网盘账号' });
+    } else if (summary.invalid > 0) {
+      promptAction.showToast({ message: `检测完成：${summary.invalid} 个账号已失效，请重新登录` });
+    } else {
+      promptAction.showToast({ message: `检测完成：全部 ${summary.total} 个账号有效` });
+    }
+  }
 
   build() {
     Column() {
@@ -88,6 +105,31 @@ struct AccountsPage {
           .fontSize(Type.title)
           .fontWeight(Weight.strong)
           .fontColor(AppTheme.textPrimary(this.isDark))
+          .layoutWeight(1)
+
+        Row({ space: 5 }) {
+          if (AccountMonitor.get().isChecking() && this.statusTick >= 0) {
+            LoadingProgress()
+              .width(14)
+              .height(14)
+              .color($r('app.color.brand_primary'))
+          } else {
+            SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+              .fontSize(14)
+              .fontColor([AppTheme.textPrimary(this.isDark)])
+          }
+          Text(AccountMonitor.get().isChecking() && this.statusTick >= 0 ? '检测中' : '检测状态')
+            .fontSize(Type.cap)
+            .fontWeight(Weight.medium)
+            .fontColor(AppTheme.textPrimary(this.isDark))
+        }
+        .padding({ left: 10, right: 12, top: 6, bottom: 6 })
+        .backgroundColor(AppTheme.cardBg(this.isDark))
+        .borderRadius(16)
+        .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+        .onClick(() => {
+          this.runManualCheck();
+        })
       }
       .width('100%')
       .height(48)
@@ -145,13 +187,30 @@ struct AccountsPage {
               .fontColor(AppTheme.textPrimary(this.isDark))
               .layoutWeight(1)
             if (SettingsStore.get().getCookie(p).length > 0) {
-              Text('已登录')
-                .fontSize(Type.cap)
-                .fontWeight(Weight.medium)
-                .fontColor($r('app.color.success'))
-                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                .backgroundColor(AppTheme.successBg(this.isDark))
-                .borderRadius(10)
+              if (this.statusTick >= 0 && AccountMonitor.get().stateOf(p) === 'invalid') {
+                Text('已失效')
+                  .fontSize(Type.cap)
+                  .fontWeight(Weight.medium)
+                  .fontColor($r('app.color.danger'))
+                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                  .backgroundColor(AppTheme.dangerBg(this.isDark))
+                  .borderRadius(10)
+              } else if (this.statusTick >= 0 && AccountMonitor.get().stateOf(p) === 'checking') {
+                Text('校验中')
+                  .fontSize(Type.cap)
+                  .fontColor(AppTheme.textSecondary(this.isDark))
+                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                  .backgroundColor(AppTheme.chipBg(this.isDark))
+                  .borderRadius(10)
+              } else {
+                Text('已登录')
+                  .fontSize(Type.cap)
+                  .fontWeight(Weight.medium)
+                  .fontColor($r('app.color.success'))
+                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                  .backgroundColor(AppTheme.successBg(this.isDark))
+                  .borderRadius(10)
+              }
               Button('退出')
                 .fontSize(Type.cap)
                 .height(26)
@@ -161,6 +220,8 @@ struct AccountsPage {
                 .borderRadius(10)
                 .onClick(() => {
                   SettingsStore.get().clearCookie(p);
+                  LoginSheet.clearPlatformWebState(p);
+                  AccountMonitor.get().clearStatus(p);
                   this.cookieVersion++;
                   const v = (AppStorage.get<number>('accountVersion') ?? 0) + 1;
                   AppStorage.setOrCreate('accountVersion', v);

@@ -155,6 +155,7 @@ class Pan123Session {
 /** 下载所需的文件引用：fid 编码 `FileId|Size|S3KeyFlag|Etag` */
 class Pan123FileRef {
   fileId: string = '';
+  fileName: string = '';
   size: number = 0;
   s3KeyFlag: string = '';
   etag: string = '';
@@ -988,6 +989,7 @@ export class Pan123Api implements NetdiskApi, PersonalDriveApi {
       if (!isDir && fid.length > 0) {
         const ref = new Pan123FileRef();
         ref.fileId = fid;
+        ref.fileName = name;
         ref.size = size;
         ref.s3KeyFlag = Pan123Api.text(it.S3KeyFlag);
         ref.etag = Pan123Api.text(it.Etag);
@@ -1011,7 +1013,8 @@ export class Pan123Api implements NetdiskApi, PersonalDriveApi {
     const ref = Pan123Api.personalRefs.get(fid);
     const path = '/b/api/file/download_info';
     const url = `https://yun.123pan.cn${path}`;
-    const body = `{"driveId":0,"etag":"${ref?.etag ?? ''}","fileId":${fid},"s3keyFlag":"${ref?.s3KeyFlag ?? ''}","type":0,"fileName":"","size":${ref?.size ?? 0}}`;
+    const safeName = (ref?.fileName ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const body = `{"driveId":0,"etag":"${ref?.etag ?? ''}","fileId":${fid},"s3keyFlag":"${ref?.s3KeyFlag ?? ''}","type":0,"fileName":"${safeName}","size":${ref?.size ?? 0}}`;
     const resp = await this.postAuth(url, path, body, token,
       Pan123Constants.PLATFORM_WEB, Pan123Constants.APP_VERSION_WEB);
     if (Pan123Api.int(resp.code, -1) !== 0) {
@@ -1023,6 +1026,7 @@ export class Pan123Api implements NetdiskApi, PersonalDriveApi {
     }
     const finalUrl = await this.followRedirect(rawUrl);
     const entry = new DownloadEntry();
+    entry.name = ref?.fileName ?? '';
     entry.url = finalUrl;
     entry.size = ref?.size ?? 0;
     entry.headers = { 'User-Agent': Pan123Constants.WEB_UA };

@@ -542,7 +542,7 @@ export struct ResolveView {
                     }
                     .width('100%')
 
-                    Text(bm.url)
+                    Text(bm.pwd.length > 0 ? `${bm.url} · 提取码 ${bm.pwd}` : bm.url)
                       .fontSize(Type.cap)
                       .fontColor(AppTheme.textSecondary(this.isDark))
                       .maxLines(1)
@@ -553,6 +553,9 @@ export struct ResolveView {
                   .onClick(() => {
                     this.input = bm.url;
                     this.detect(bm.url);
+                    if (bm.pwd.length > 0) {
+                      this.pwdInput = bm.pwd;
+                    }
                     this.showBookmarks = false;
                     this.doParse();
                   })
@@ -1178,7 +1181,8 @@ export struct ResolveView {
         BookmarkStore.get().record(
           share.shareUrl.length > 0 ? share.shareUrl : this.input,
           detail.title.length > 0 ? detail.title : platformDisplayName(share.platform),
-          platformDisplayName(share.platform)
+          platformDisplayName(share.platform),
+          share.pwd
         );
         // 解析成功直接弹窗展示文件，不再往页面里插卡片
         this.showFiles = true;

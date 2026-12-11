@@ -23,6 +23,7 @@ export struct ProfileView {
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
   @StorageProp('sys_nav_bar_height') navBarH: number = 20;
   @StorageLink('accountVersion') @Watch('onAccountChanged') cookieVersion: number = 0;
+  @StorageLink('accountInvalidCount') invalidCount: number = 0;
   /** 登录计数放 @State：@Builder 里直接调方法不会随 StorageLink 变化刷新 */
   @State netdiskCount: number = 0;
   @State videoCount: number = 0;
@@ -105,9 +106,15 @@ export struct ProfileView {
             .fontSize(Type.head)
             .fontWeight(Weight.strong)
             .fontColor(AppTheme.textPrimary(this.isDark))
-          Text('登录后可解析对应平台及管理云盘')
-            .fontSize(Type.cap)
-            .fontColor(AppTheme.textSecondary(this.isDark))
+          if (this.invalidCount > 0) {
+            Text(`有 ${this.invalidCount} 个账号已失效，点击管理重新登录`)
+              .fontSize(Type.cap)
+              .fontColor($r('app.color.danger'))
+          } else {
+            Text('登录后可解析对应平台及管理云盘')
+              .fontSize(Type.cap)
+              .fontColor(AppTheme.textSecondary(this.isDark))
+          }
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
@@ -220,22 +227,22 @@ export struct ProfileView {
   @Builder
   entryCard() {
     Column() {
-      this.entryRow($r('sys.symbol.folder_fill'), '#0EA5E9', AppTheme.brandTint(this.isDark),
+      this.entryRow($r('sys.symbol.folder_fill'), '#0EA5E9', 0,
         '个人云盘', '浏览个人网盘文件、容量配额、新建/重命名/删除', () => {
         router.pushUrl({ url: 'pages/CloudDrivePage' });
       })
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 62 })
-      this.entryRow($r('sys.symbol.gearshape_fill'), '#4C8BF5', AppTheme.brandTint(this.isDark),
+      this.entryRow($r('sys.symbol.gearshape_fill'), '#4C8BF5', 0,
         '设置', '外观、下载并发、分片大小、剪贴板', () => {
         router.pushUrl({ url: 'pages/SettingsPage' });
       })
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 62 })
-      this.entryRow($r('sys.symbol.doc_text_fill'), '#D97706', AppTheme.warningBg(this.isDark),
+      this.entryRow($r('sys.symbol.doc_text_fill'), '#D97706', 1,
         '调试日志', '查看解析与下载过程，可复制或导出', () => {
         router.pushUrl({ url: 'pages/DebugLogPage' });
       })
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 62 })
-      this.entryRow($r('sys.symbol.info_circle_fill'), '#059669', AppTheme.successBg(this.isDark),
+      this.entryRow($r('sys.symbol.info_circle_fill'), '#059669', 2,
         '关于', '版本信息、上游对照与开源许可', () => {
         router.pushUrl({ url: 'pages/AboutPage' });
       })
@@ -248,8 +255,18 @@ export struct ProfileView {
     .clip(true)
   }
 
+  private entryIconBg(kind: number): string {
+    if (kind === 1) {
+      return AppTheme.warningBg(this.isDark);
+    }
+    if (kind === 2) {
+      return AppTheme.successBg(this.isDark);
+    }
+    return AppTheme.brandTint(this.isDark);
+  }
+
   @Builder
-  entryRow(icon: Resource, iconColor: string, iconBg: string, title: string, desc: string, onTap: () => void) {
+  entryRow(icon: Resource, iconColor: string, bgKind: number, title: string, desc: string, onTap: () => void) {
     Row({ space: 12 }) {
       Column() {
         SymbolGlyph(icon)
@@ -259,7 +276,7 @@ export struct ProfileView {
       .width(34)
       .height(34)
       .justifyContent(FlexAlign.Center)
-      .backgroundColor(iconBg)
+      .backgroundColor(this.entryIconBg(bgKind))
       .borderRadius(10)
 
       Column({ space: 2 }) {

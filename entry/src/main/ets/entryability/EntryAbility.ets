@@ -20,7 +20,6 @@ export default class EntryAbility extends UIAbility {
     BackgroundKeepAlive.init(this.context);
     HttpClient.setProxy(SettingsStore.get().proxyHost, SettingsStore.get().proxyPort);
     DownloadEngine.get().load();
-    Log.info('EntryAbility onCreate');
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
@@ -28,19 +27,17 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate('sys_color_mode_dark', sysDark);
     const isDark = resolveThemeDark(SettingsStore.get().themeMode, sysDark);
     setDarkMode(isDark);
-    // 优先同步拿到主窗口：窗口底色必须在 loadContent 之前就设为不透明
+    // 优先同步拿到主窗口：先读避让区，系统栏与底色在 loadContent 回调中窗口就绪后设置
     try {
       const win = windowStage.getMainWindowSync();
       if (win) {
         this.mainWindow = win;
-        applySystemBars(win, isDark);
         // 首帧之前就把真实状态栏/小横条高度写进 AppStorage，避免顶栏压住系统图标
         applyAvoidAreas(win);
       }
     } catch (e) {
       windowStage.getMainWindow().then((win: window.Window) => {
         this.mainWindow = win;
-        applySystemBars(win, isDark);
         applyAvoidAreas(win);
       }).catch(() => {
       });

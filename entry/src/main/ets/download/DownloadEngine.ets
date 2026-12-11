@@ -211,7 +211,6 @@ export class DownloadEngine {
         t.recalc();
         this.tasks.push(t);
       }
-      Log.info(`已恢复 ${this.tasks.length} 条下载任务`);
     } catch (e) {
       Log.error('恢复下载任务失败');
     }

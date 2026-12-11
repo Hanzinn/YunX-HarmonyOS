@@ -780,8 +780,16 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
       return strOr(envelope.kind, '') === 'drive#about';
     } catch (err) {
       const e = err as Error;
+      const msg: string = e.message;
+      // 服务端明确返回 401 / 认证失败 / 登录态失效时，必须判定为已失效
+      if (msg.indexOf('失效') >= 0 || msg.indexOf('重新登录') >= 0 ||
+        msg.indexOf('认证失败') >= 0 || msg.indexOf('401') >= 0 ||
+        msg.indexOf('unauthenticated') >= 0) {
+        Log.warn(`迅雷登录态已失效：${msg}`);
+        return false;
+      }
       const looksJwt: boolean = token.split('.').length === 3 && token.length > 40;
-      Log.warn(`迅雷登录态校验请求失败：${e.message}；token 形态${looksJwt ? '合法' : '可疑'}，` +
+      Log.warn(`迅雷登录态校验请求失败：${msg}；token 形态${looksJwt ? '合法' : '可疑'}，` +
         `按${looksJwt ? '已登录' : '未登录'}处理`);
       return looksJwt;
     }

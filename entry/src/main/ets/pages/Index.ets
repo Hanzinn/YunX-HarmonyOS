@@ -8,8 +8,10 @@
  */
 
 import { common } from '@kit.AbilityKit';
+import { promptAction } from '@kit.ArkUI';
 import { DownloadEngine } from '../download/DownloadEngine';
 import { SettingsStore } from '../common/SettingsStore';
+import { AccountMonitor } from '../common/AccountMonitor';
 import { DownloadView } from '../view/DownloadView';
 import { ResolveView } from '../view/ResolveView';
 import { ProfileView } from '../view/ProfileView';
@@ -26,6 +28,12 @@ struct Index {
   aboutToAppear(): void {
     DownloadEngine.get().load();
     SettingsStore.get().ensurePublicDownloadDir(getContext(this) as common.UIAbilityContext);
+    AccountMonitor.get().checkAll(false).then((summary) => {
+      if (summary.invalid > 0) {
+        promptAction.showToast({ message: `检测到 ${summary.invalid} 个网盘账号已失效，请到「我的 → 账号管理」重新登录` });
+      }
+    }).catch(() => {
+    });
   }
 
   build() {

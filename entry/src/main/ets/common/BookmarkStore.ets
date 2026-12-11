@@ -14,6 +14,7 @@ const MAX_BOOKMARKS = 50;
 export class BookmarkItem {
   id: string = '';
   url: string = '';
+  pwd: string = '';
   title: string = '';
   platformName: string = '';
   starred: boolean = false;
@@ -23,6 +24,7 @@ export class BookmarkItem {
 interface RawBookmark {
   id?: string;
   url?: string;
+  pwd?: string;
   title?: string;
   platformName?: string;
   starred?: boolean;
@@ -57,6 +59,7 @@ export class BookmarkStore {
             const item = new BookmarkItem();
             item.id = r.id ?? `${Date.now()}_${i}`;
             item.url = r.url;
+            item.pwd = r.pwd ?? '';
             item.title = r.title ?? r.url;
             item.platformName = r.platformName ?? '';
             item.starred = r.starred === true;
@@ -76,17 +79,19 @@ export class BookmarkStore {
     return this.load();
   }
 
-  record(url: string, title: string, platformName: string): void {
+  record(url: string, title: string, platformName: string, pwd: string = ''): void {
     const cleanUrl = url.trim();
     if (cleanUrl.length === 0) {
       return;
     }
     this.load();
     let existingStarred = false;
+    let existingPwd = '';
     const next: BookmarkItem[] = [];
     for (let i = 0; i < this.items.length; i++) {
       if (this.items[i].url === cleanUrl) {
         existingStarred = this.items[i].starred;
+        existingPwd = this.items[i].pwd;
       } else {
         next.push(this.items[i]);
       }
@@ -94,6 +99,7 @@ export class BookmarkStore {
     const item = new BookmarkItem();
     item.id = `bm_${Date.now()}`;
     item.url = cleanUrl;
+    item.pwd = pwd.trim().length > 0 ? pwd.trim() : existingPwd;
     item.title = title.length > 0 ? title : cleanUrl;
     item.platformName = platformName;
     item.starred = existingStarred;

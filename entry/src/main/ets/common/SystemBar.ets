@@ -136,7 +136,6 @@ export function applySystemBars(win: window.Window, isDark: boolean): void {
       navigationBarColor: '#00000000',
       navigationBarContentColor: isDark ? '#FFFFFF' : '#000000'
     });
-    Log.info('system bars set, opaque window background');
   } catch (e) {
     const err = e as Error;
     Log.err('setSystemBarProperties 失败', err);

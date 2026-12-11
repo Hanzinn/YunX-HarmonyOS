@@ -959,6 +959,12 @@ export class BaiduApi implements NetdiskApi, PersonalDriveApi {
     if (errno === 0) {
       return;
     }
+    if (errno === 9013) {
+      throw new Error('百度网盘风控拦截：当前账号/IP 转存频率过高（errno 9013），请稍后再试或更换账号/网络');
+    }
+    if (errno === 8888) {
+      throw new Error('百度网盘接口风控拦截（errno 8888），请稍后重试或重新登录百度账号');
+    }
     let message: string = BaiduApi.text(resp.err_msg);
     if (message.length === 0) {
       message = BaiduApi.text(resp.show_msg);
@@ -1097,18 +1103,16 @@ export class BaiduApi implements NetdiskApi, PersonalDriveApi {
       throw new Error('请先登录百度网盘');
     }
     const dir = dirId.length > 0 ? dirId : '/';
-    const url = `${BaiduConstants.PERSONAL_LIST_URL}?dir=${encodeURIComponent(dir)}` +
-      '&num=100&page=1&order=name&desc=0&web=web';
+    const url = `${BaiduConstants.PERSONAL_LIST_URL}?channel=chunlei&clienttype=0` +
+      `&app_id=${BaiduConstants.APP_ID}&web=1&page=1&num=100&order=name&desc=0` +
+      `&dir=${HttpClient.enc(dir)}`;
     const req = HttpRequest.get(url, {
       'User-Agent': BaiduConstants.UA_WEB,
       'Referer': BaiduConstants.YUN_REFERER,
       'Cookie': cookie
     });
     const resp = await this.requestJson(req, '获取个人文件列表');
-    if (BaiduApi.int(resp.errno, 0) !== 0) {
-      const msg = BaiduApi.text(resp.errmsg);
-      throw new Error(`百度网盘：${msg.length > 0 ? msg : '获取目录失败'}`);
-    }
+    BaiduApi.throwIfErrno(resp, '获取个人目录失败');
     const items = resp.list ?? [];
     const files: ShareFile[] = [];
     for (let i = 0; i < items.length; i++) {
