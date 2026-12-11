@@ -43,7 +43,6 @@ export class BackgroundKeepAlive {
           backgroundTaskManager.BackgroundMode.DATA_TRANSFER,
           agent
         );
-        Log.info('[BG] 已申请 DATA_TRANSFER 后台长时任务');
       } catch (e) {
         BackgroundKeepAlive.running = false;
         const err = e as Error;
@@ -53,7 +52,6 @@ export class BackgroundKeepAlive {
       BackgroundKeepAlive.running = false;
       try {
         await backgroundTaskManager.stopBackgroundRunning(ctx);
-        Log.info('[BG] 已释放后台长时任务');
       } catch (e) {
         const err = e as Error;
         Log.warn(`[BG] 释放后台任务失败：${err.message}`);

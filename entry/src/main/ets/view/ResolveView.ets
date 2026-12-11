@@ -67,6 +67,12 @@ export struct ResolveView {
   /** 抖音网页辅助解析弹窗 */
   @State showDouyinWeb: boolean = false;
   @State douyinWebUrl: string = '';
+  /** 抖音无界面网页解析进行中（不弹窗，直接等结果） */
+  @State douyinHeadless: boolean = false;
+  /** 抖音纯 HTTP 本会话已失败过：之后直接走网页解析，不再白试、不再刷错误日志 */
+  @State douyinForceWeb: boolean = false;
+  /** 上一次解析用的链接：链接区改了内容就清空下面的解析结果，别让旧作品挂着 */
+  @State parsedUrl: string = '';
   /** 迅雷网页模式兜底（接口路线被 captcha 签名轮换挡住） */
   @State showXunleiWeb: boolean = false;
   @State xunleiWebUrl: string = '';
@@ -113,6 +119,48 @@ export struct ResolveView {
           setTabBarVisible(true);
         }
       })
+
+      // 抖音网页辅助解析（无界面）：2×2 透明容器里跑 ArkWeb 过 JS 挑战，
+      // 成功就直接渲染结果卡片，用户不会再看到一个「网页页面」弹出来
+      if (this.douyinHeadless) {
+        DouyinWebSheet({
+          targetUrl: this.douyinWebUrl,
+          headless: true,
+          onResolved: (res: VideoResult) => {
+            this.douyinHeadless = false;
+            // 等待期间用户已经把链接改掉了：这份结果作废，别把上一个作品显示出来
+            if (this.parsedUrl.length === 0 || this.parsedUrl !== ResolveView.shareKey(this.input)) {
+              this.clearInputFocus();
+              return;
+            }
+            this.video = res;
+            this.statusText = '';
+            BookmarkStore.get().record(this.douyinWebUrl, res.title, '抖音');
+            this.toast('抖音作品提取成功');
+            // 隐藏的 Web 卸载后焦点会落回输入框、软键盘自己弹出来：这里主动清掉（再补一次兜住重排时机）
+            this.clearInputFocus();
+            setTimeout(() => {
+              this.clearInputFocus();
+            }, 80);
+          },
+          onGiveUp: () => {
+            // 12s 还没拿到：降级成可见的网页弹窗，让用户能手动点「立即提取」
+            this.douyinHeadless = false;
+            this.showDouyinWeb = true;
+            this.statusText = '网页辅助解析超时，已打开网页版手动提取';
+            this.statusIsError = false;
+            this.clearInputFocus();
+          },
+          onClose: () => {
+            this.douyinHeadless = false;
+            this.clearInputFocus();
+          }
+        })
+          // 8×8 + 透明度 0.01：肉眼看不到，但给 ArkWeb 一个真实的布局盒，JS 才能正常跑
+          .width(8)
+          .height(8)
+          .opacity(0.01)
+      }
     }
     .width('100%')
     .height('100%')
@@ -367,6 +415,7 @@ export struct ResolveView {
         .onChange((value: string) => {
           this.input = value;
           this.detect(value);
+          this.dropStaleResult(value);
         })
 
       Row({ space: 8 }) {
@@ -418,7 +467,7 @@ export struct ResolveView {
 
         Button() {
           Row({ space: 6 }) {
-            if (this.busy) {
+            if (this.parsing()) {
               LoadingProgress()
                 .width(16)
                 .height(16)
@@ -428,7 +477,7 @@ export struct ResolveView {
                 .fontSize(Type.sub)
                 .fontColor([Color.White])
             }
-            Text(this.busy ? '解析中…' : '解析')
+            Text(this.parsing() ? '解析中' : '解析')
               .fontSize(Type.body)
               .fontWeight(Weight.medium)
               .fontColor(Color.White)
@@ -436,9 +485,13 @@ export struct ResolveView {
         }
         .height(40)
         .layoutWeight(1)
-        .enabled(!this.busy && this.input.length > 0)
-        .backgroundColor($r('app.color.brand_primary'))
+        .enabled(!this.parsing() && this.input.length > 0)
+        // 解析中整颗按钮转灰（次级灰蓝），文字/转圈仍是白色，一眼能看出"正在处理、别重复点"。
+        // 注意用 parsing()：抖音网页辅助解析（douyinHeadless）期间 busy 已经是 false 了，
+        // 但用户眼里还是「正在解析」，按钮必须继续灰着。
+        .backgroundColor(this.parsing() ? AppTheme.textSecondary(this.isDark) : $r('app.color.brand_primary'))
         .borderRadius(12)
+        .animation({ duration: 160, curve: Curve.EaseOut })
         .onClick(() => {
           this.doParse();
         })
@@ -827,9 +880,13 @@ export struct ResolveView {
             .borderRadius(12)
             .objectFit(ImageFit.Cover)
             .backgroundColor(AppTheme.chipBg(this.isDark))
+            // 远程图加载失败时留一行日志（只打主机名），便于把「封面空白」和「没给地址」区分开
+            .onError(() => {
+              Log.warn(`小红书封面加载失败：${ResolveView.hostOf(this.video === null ? '' : this.video.cover)}`);
+            })
         }
         Column({ space: 4 }) {
-          Text(this.video === null ? '' : this.video.title)
+          Text(this.videoHeadline())
             .fontSize(Type.body)
             .fontWeight(FontWeight.Medium)
             .fontColor(AppTheme.textPrimary(this.isDark))
@@ -843,6 +900,18 @@ export struct ResolveView {
         .layoutWeight(1)
       }
       .width('100%')
+
+      // 笔记正文：视频/图集笔记的文案往往只有 desc（没有 title），
+      // 原来卡片只显示 title，于是整块空白、看着像「取不到笔记文字」
+      if (this.videoDesc().length > 0) {
+        Text(this.videoDesc())
+          .width('100%')
+          .fontSize(Type.sub)
+          .fontColor(AppTheme.textSecondary(this.isDark))
+          .maxLines(4)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .lineHeight(20)
+      }
 
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
 
@@ -1075,6 +1144,65 @@ export struct ResolveView {
     this.statusIsError = false;
     this.needLogin = false;
     this.showFiles = false;
+    this.parsedUrl = '';
+    this.douyinHeadless = false;
+  }
+
+  /** 比较用的链接指纹：优先取 URL，取不到就用整串 */
+  private static shareKey(text: string): string {
+    const url: string = ShareLinkParser.extractUrl(text);
+    return url.length > 0 ? url : text.trim();
+  }
+
+  private static isDouyinUrl(url: string): boolean {
+    return url.indexOf('douyin.com') >= 0 || url.indexOf('iesdouyin.com') >= 0;
+  }
+
+  /**
+   * 切到抖音无界面网页解析（2×2 透明容器里跑 ArkWeb，成功后直接出结果卡片）。
+   * @param target 原始分享 / 短链地址（拿不到 itemId 时直接用它）
+   * @param errMessage 纯 HTTP 的失败信息：里面有 itemId 就换成规范的作品页地址
+   */
+  private startDouyinWeb(target: string, errMessage: string): void {
+    const idMatch: RegExpExecArray | null = /itemId=(\d{10,})/.exec(errMessage);
+    this.douyinWebUrl = (idMatch !== null && idMatch.length > 1)
+      ? `https://www.douyin.com/video/${idMatch[1]}` : target;
+    this.douyinHeadless = true;
+    this.parsedUrl = ResolveView.shareKey(target.length > 0 ? target : this.input);
+    this.statusText = '正在用网页辅助解析…';
+    this.statusIsError = false;
+  }
+
+  /**
+   * 链接区被改成**另一条**分享、但还没点解析时，把上一次的解析结果清掉。
+   * 否则下面一直挂着上一个作品，很容易看错、点错下载。
+   */
+  /**
+   * 「正在解析」总开关。
+   *
+   * `busy` 只管到纯 HTTP 那一段：抖音切到**网页辅助解析**时 `doParse()` 的 finally 已经把 busy 置回 false，
+   * 但用户眼里还是「正在解析」——按钮必须继续灰着、显示「解析中」。所以这里把 douyinHeadless 也算进来。
+   */
+  private parsing(): boolean {
+    return this.busy || this.douyinHeadless;
+  }
+
+  private dropStaleResult(text: string): void {
+    if (this.parsedUrl.length === 0) {
+      return;
+    }
+    if (ResolveView.shareKey(text) === this.parsedUrl) {
+      return;
+    }
+    this.parsedUrl = '';
+    this.video = null;
+    this.detail = null;
+    this.files = [];
+    this.dirStack = [];
+    this.parsed = null;
+    this.douyinHeadless = false;
+    this.statusText = '';
+    this.statusIsError = false;
   }
 
   private detect(text: string): void {
@@ -1172,7 +1300,7 @@ export struct ResolveView {
   }
 
   private async doParse(): Promise<void> {
-    if (this.busy) {
+    if (this.parsing()) {
       return;
     }
     this.clearInputFocus();
@@ -1200,9 +1328,17 @@ export struct ResolveView {
         return;
       }
       this.statusText = '正在解析视频…';
+      // 抖音纯 HTTP 基本都会被 byted_acrawler 拦下（每次都是「换 ttwid 重试」+「解析失败」两条日志）。
+      // 本会话失败过一次之后就记住，之后直接走无界面网页解析，不再白试一遍、也不再刷错误日志。
+      const targetUrl0: string = videoUrl.length > 0 ? videoUrl : this.input;
+      if (this.douyinForceWeb && ResolveView.isDouyinUrl(targetUrl0)) {
+        this.startDouyinWeb(targetUrl0, '');
+        return;
+      }
       const cookie = SettingsStore.get().getVideoCookie(parser.platform());
       const result = await parser.parse(videoUrl.length > 0 ? videoUrl : this.input, cookie);
       this.video = result;
+      this.parsedUrl = ResolveView.shareKey(videoUrl.length > 0 ? videoUrl : this.input);
       if (result.medias.length + result.images.length === 0) {
         this.statusText = '没有解析到可下载的媒体';
         this.statusIsError = true;
@@ -1212,18 +1348,16 @@ export struct ResolveView {
       }
     } catch (e) {
       const err = e as Error;
-      Log.err('解析失败', err);
       const targetUrl = ShareLinkParser.extractUrl(this.input);
-      if ((targetUrl.indexOf('douyin.com') >= 0 || targetUrl.indexOf('iesdouyin.com') >= 0) &&
+      // 抖音「拿不到作品数据」属于**可恢复**：直接切网页解析，不算错误，不写 error 日志
+      const douyinRecoverable: boolean = ResolveView.isDouyinUrl(targetUrl) &&
         (err.message.indexOf('_ROUTER_DATA') >= 0 || err.message.indexOf('videoInfoRes') >= 0 ||
-          err.message.indexOf('没有返回作品数据') >= 0 || err.message.indexOf('缺少') >= 0)) {
-        const idMatch: RegExpExecArray | null = /itemId=(\d{10,})/.exec(err.message);
-        this.douyinWebUrl = (idMatch !== null && idMatch.length > 1)
-          ? `https://www.douyin.com/video/${idMatch[1]}` : targetUrl;
-        this.showDouyinWeb = true;
-        this.statusText = '纯 HTTP 受限，已切换网页辅助解析';
-        this.statusIsError = false;
+          err.message.indexOf('没有返回作品数据') >= 0 || err.message.indexOf('缺少') >= 0);
+      if (douyinRecoverable) {
+        this.douyinForceWeb = true;
+        this.startDouyinWeb(targetUrl.length > 0 ? targetUrl : this.input, err.message);
       } else {
+        Log.err('解析失败', err);
         this.statusText = err.message;
         this.statusIsError = true;
       }
@@ -1265,6 +1399,7 @@ export struct ResolveView {
         this.showBookmarks = false;
         this.showXunleiWeb = false;
         this.showDouyinWeb = false;
+        this.parsedUrl = ResolveView.shareKey(share.shareUrl.length > 0 ? share.shareUrl : this.input);
       }
       this.needLogin = false;
     } catch (e) {
@@ -1282,7 +1417,6 @@ export struct ResolveView {
         this.xunleiWebUrl = `https://pan.xunlei.com/s/${this.xunleiWebShareId}` +
           (share.pwd.length > 0 ? `?pwd=${encodeURIComponent(share.pwd)}` : '');
         this.showXunleiWeb = true;
-        Log.info(`迅雷接口路线不可用，改用网页模式：${this.xunleiWebUrl}`);
       }
       this.statusText = msg;
       this.statusIsError = true;
@@ -1429,15 +1563,138 @@ export struct ResolveView {
     }
   }
 
+  /**
+   * 卡片主标题：title → 正文首行 → 作者。
+   * 小红书视频笔记经常**只有 desc 没有 title**，直接用 title 会整块空白。
+   */
+  private videoHeadline(): string {
+    const v = this.video;
+    if (v === null) {
+      return '';
+    }
+    const title: string = v.title.trim();
+    if (title.length > 0) {
+      return title;
+    }
+    const lines: string[] = ResolveView.tidyLines(v.desc);
+    if (lines.length > 0) {
+      return lines[0];
+    }
+    return v.author;
+  }
+
+  /**
+   * 卡片里要显示的笔记正文。
+   * 主标题本身就是「正文首行」时，正文要从**第二行**开始，否则开头会重复一遍（用户反馈过）。
+   */
+  private videoDesc(): string {
+    const v = this.video;
+    if (v === null) {
+      return '';
+    }
+    const lines: string[] = ResolveView.tidyLines(v.desc);
+    if (lines.length === 0) {
+      return '';
+    }
+    const start: number = v.title.trim().length > 0 ? 0 : 1;
+    if (start >= lines.length) {
+      return '';
+    }
+    return lines.slice(start).join('\n');
+  }
+
+  /** 正文按行清洗：去掉纯空白行（小红书正文里常有 `\n\t\n` 这种空行白占一行高度） */
+  private static tidyLines(raw: string): string[] {
+    const out: string[] = [];
+    const parts: string[] = raw.split('\n');
+    for (let i = 0; i < parts.length; i++) {
+      const line: string = parts[i].trim();
+      if (line.length > 0) {
+        out.push(line);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 视频/图集任务的基名：主标题（title → 正文首行 → 作者）过一遍清洗与 30 字截断。
+   * 之前直接用 `video.title`，标题为空时会下出 `_1.mp4` 这种没有名字的文件。
+   */
+  private videoBaseName(): string {
+    const v = this.video;
+    if (v === null) {
+      return 'video';
+    }
+    const fromHeadline: string = ResolveView.cleanName(this.videoHeadline());
+    return fromHeadline.length > 0 ? fromHeadline : 'video';
+  }
+
+  /** 去掉换行与文件名非法字符、压缩连续空格，**截到 24 字并抹掉断句处的标点**（加 `_1.mp4` 后整体约 30 字） */
+  private static cleanName(raw: string): string {
+    if (raw.length === 0) {
+      return '';
+    }
+    const bad: string = '\r\n\t/\\:*?"<>|';
+    let out: string = '';
+    for (let i = 0; i < raw.length; i++) {
+      const ch: string = raw.charAt(i);
+      out = out + (bad.indexOf(ch) >= 0 ? ' ' : ch);
+    }
+    let squeezed: string = '';
+    let lastSpace: boolean = false;
+    for (let i = 0; i < out.length; i++) {
+      const ch: string = out.charAt(i);
+      const isSpace: boolean = ch === ' ';
+      if (isSpace && lastSpace) {
+        continue;
+      }
+      squeezed = squeezed + ch;
+      lastSpace = isSpace;
+    }
+    const squeezedText: string = squeezed.trim();
+    const text: string = squeezedText.length > 24 ? squeezedText.substring(0, 24) : squeezedText;
+    // 截断处常常正好停在「，」「、」这类标点上，抹掉收尾的标点与空格，名字看着干净
+    const tail: string = '，,、。.；;：:！!？?~～—- 　';
+    let end: number = text.length;
+    while (end > 0 && tail.indexOf(text.charAt(end - 1)) >= 0) {
+      end--;
+    }
+    return end > 0 ? text.substring(0, end) : text.trim();
+  }
+
+  /** 只取主机名：日志里不打印完整直链（带签名参数） */
+  private static hostOf(url: string): string {
+    if (url.length === 0) {
+      return 'none';
+    }
+    const i: number = url.indexOf('://');
+    if (i < 0) {
+      return 'inline';
+    }
+    const rest: string = url.substring(i + 3);
+    const slash: number = rest.indexOf('/');
+    return slash > 0 ? rest.substring(0, slash) : rest;
+  }
+
   private downloadMedia(media: VideoMedia, index: number): void {
     const entry = new DownloadEntry();
-    entry.name = this.video === null ? 'video' : this.video.title;
+    entry.name = this.videoBaseName();
     entry.url = media.url;
     entry.headers = media.headers;
     entry.size = media.size;
-    // 文件名必须带序号与扩展名：图集 N 张图共用标题会互相覆盖，只剩最后一张
     const suffix: string = media.kind === 'audio' ? 'm4a' : (media.kind === 'video' ? 'mp4' : 'jpg');
-    this.enqueue(entry, `${entry.name}_${index + 1}.${ResolveView.extOf(media.url, suffix)}`);
+    // 只有「不止一条」（多图集 / 双轨）才加序号防覆盖；单个视频 / 单张图就叫原名
+    const base: string = this.videoTotalCount() > 1 ? `${entry.name}_${index + 1}` : entry.name;
+    this.enqueue(entry, `${base}.${ResolveView.extOf(media.url, suffix)}`);
+  }
+
+  /** 视频轨 + 图集的总条数：决定要不要加 `_N` 序号 */
+  private videoTotalCount(): number {
+    const v = this.video;
+    if (v === null) {
+      return 0;
+    }
+    return v.medias.length + v.images.length;
   }
 
   /**
@@ -1482,7 +1739,6 @@ export struct ResolveView {
     const engine = DownloadEngine.get();
     const task = engine.create(entry, fileName);
     // 打 task.name 而不是 fileName：同名文件会被加 (1)/(2) 后缀，日志要跟落盘名一致
-    Log.info(`[DL] 入队 ${task.name} size=${entry.size} → start(${task.id})`);
     engine.start(task.id);
     this.toast(`已开始下载 ${task.name}`);
   }

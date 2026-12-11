@@ -52,7 +52,6 @@ export class HlsDownloader {
     savePath: string,
     cb: HlsProgressCallback
   ): Promise<number> {
-    Log.info(`[HLS] 开始解析播放列表：${m3u8Url}`);
     const firstText = await HlsDownloader.fetchText(m3u8Url, headers);
     let mediaUrl = m3u8Url;
     let mediaText = firstText;
@@ -63,7 +62,6 @@ export class HlsDownloader {
         throw new Error('HLS 主播放列表里没有可用的清晰度流');
       }
       mediaUrl = best;
-      Log.info(`[HLS] 选择最高码率流：${mediaUrl}`);
       mediaText = await HlsDownloader.fetchText(mediaUrl, headers);
     }
 
@@ -71,7 +69,6 @@ export class HlsDownloader {
     if (playlist.segments.length === 0) {
       throw new Error('HLS 播放列表里没有媒体分片');
     }
-    Log.info(`[HLS] 共 ${playlist.segments.length} 个分片，init=${playlist.initUrl.length > 0 ? '有' : '无'}`);
 
     const file = fs.openSync(savePath, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
     let written = 0;
@@ -90,7 +87,6 @@ export class HlsDownloader {
 
       for (let i = 0; i < playlist.segments.length; i++) {
         if (cb.isAborted()) {
-          Log.info(`[HLS] 已暂停于分片 ${i}/${playlist.segments.length}`);
           return written;
         }
         const seg = playlist.segments[i];
@@ -109,7 +105,6 @@ export class HlsDownloader {
         written += segBuf.byteLength;
         cb.onProgress(segBuf.byteLength, i + 1, playlist.segments.length);
       }
-      Log.info(`[HLS] 下载完成，总计 ${written} 字节`);
       return written;
     } finally {
       try {

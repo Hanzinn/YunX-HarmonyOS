@@ -919,7 +919,6 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
       const msg: string = (err as Error).message;
       if (msg.indexOf('不允许转存自己的') >= 0 || msg.indexOf('file_restore_own') >= 0) {
         // 自己分享的文件已在自己网盘中，直接取原文件详情直链，且不能删除原文件
-        Log.info('迅雷分享属于当前账号，跳过转存直接取文件详情直链');
         savedId = fileId;
       } else {
         throw err as Error;
@@ -1486,7 +1485,6 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
       const rawDeviceId: string = parts.length > 1 ? parts[1].trim() : '';
       XunleiApi.webDeviceId = XunleiApi.normalizeWebDeviceId(rawDeviceId);
       if (XunleiApi.webDeviceId !== rawDeviceId) {
-        Log.info(`迅雷网页 deviceId 归一化：${rawDeviceId.length}位 → ${XunleiApi.webDeviceId.length}位`);
       }
       XunleiApi.webCaptchaToken = parts.length > 2 ? parts[2].trim() : '';
       // 换账号时清掉旧 captcha 缓存，避免拿上一个账号的 token

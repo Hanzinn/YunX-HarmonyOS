@@ -443,7 +443,6 @@ export class C139Api implements NetdiskApi {
     detail.pwdId = sharePwd;
     detail.title = title;
     detail.files = files;
-    Log.info(`139 打开分享成功：linkID=${linkId} 根目录 ${files.length} 项`);
     return detail;
   }
 

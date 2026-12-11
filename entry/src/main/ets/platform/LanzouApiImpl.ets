@@ -657,7 +657,6 @@ export class LanzouApi implements NetdiskApi {
     }
     const shareUrl: string = LanzouApi.shareUrlOfPwdId(key, shareId);
     const pwd: string = LanzouApi.pwdOfPwdId(key);
-    Log.info(`蓝奏云分享会话未命中缓存，重新落地：${shareUrl}`);
     return await this.loadPage(shareUrl, pwd);
   }
 

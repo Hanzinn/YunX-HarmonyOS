@@ -65,10 +65,16 @@ const NOTE_RE: RegExp = new RegExp(
 );
 /** 落地页里取笔记 id（短链场景没有原始 id） */
 const NOTE_ID_RE: RegExp = new RegExp('"noteId"\\s*:\\s*"([0-9a-zA-Z]{10,})"');
+/** 落地页里任何形态的笔记页地址（`/explore/<id>`、`/discovery/item/<id>`），用于回源 */
+const PAGE_NOTE_RE: RegExp = new RegExp('(?:/explore/|/discovery/item/)([0-9a-zA-Z]{10,})', 'i');
+/** 落地页里的 `xsec_token`（有就带上，没有就沿用原链接的查询串） */
+const XSEC_RE: RegExp = new RegExp('xsec_token=([A-Za-z0-9_\\-%]+)', 'i');
 /** `window.__INITIAL_STATE__ = {...}</script>`（用 [\s\S] 代替 dotAll 标志） */
 const STATE_RE: RegExp = new RegExp('window\\.__INITIAL_STATE__\\s*=\\s*([\\s\\S]*?)<\\/script>');
 /** 这段 JSON 里混有裸的 undefined（JS 字面量，不是合法 JSON），先整体换成 null */
 const UNDEFINED_RE: RegExp = new RegExp('undefined', 'g');
+/** 页面明确告诉你「这条笔记看不到」的标记（与登录墙分开，否则会把删除误报成需要登录） */
+const NOT_FOUND_MARKERS: string[] = ['notFoundPage', '笔记不存在', '当前笔记暂时无法浏览', '页面不见了'];
 
 const TAIL_PUNCT: string = '。，,；;)]}\'"、！？…';
 
@@ -234,17 +240,67 @@ function noteIdOf(url: string): string {
   return m[1];
 }
 
-/** 落地页（短链重定向之后）里的笔记 id */
+/** 落地页（短链重定向之后）里的笔记 id：先看链接形态，再看内嵌 JSON，最后看任意笔记页地址 */
 function noteIdFromHtml(html: string): string {
   const fromUrl: string = noteIdOf(html);
   if (fromUrl.length > 0) {
     return fromUrl;
   }
   const m: RegExpExecArray | null = NOTE_ID_RE.exec(html);
-  if (m === null) {
-    return '';
+  if (m !== null) {
+    return m[1];
   }
-  return m[1];
+  const p: RegExpExecArray | null = PAGE_NOTE_RE.exec(html);
+  if (p !== null) {
+    return p[1];
+  }
+  return '';
+}
+
+/** 落地页里的 xsec_token（小红书不带它会直接把笔记页重定向到登录/失效页） */
+function xsecOf(html: string): string {
+  const m: RegExpExecArray | null = XSEC_RE.exec(html);
+  return m === null ? '' : m[1];
+}
+
+/** 日志里只留前 6 位，避免把整条 id 打进日志 */
+function maskId(id: string): string {
+  if (id.length <= 6) {
+    return id;
+  }
+  return `${id.substring(0, 6)}…(${id.length})`;
+}
+
+/** 页面是否明确表示「这条笔记看不到/已删除」 */
+function hasNotFoundMarker(html: string): boolean {
+  for (let i = 0; i < NOT_FOUND_MARKERS.length; i++) {
+    if (html.indexOf(NOT_FOUND_MARKERS[i]) >= 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 一份 state 的结构摘要（诊断用：下次再失败，日志里就能看出页面到底给了什么） */
+function stateSummary(states: XhsState[]): string {
+  if (states.length === 0) {
+    return 'state=0';
+  }
+  const parts: string[] = [];
+  for (let i = 0; i < states.length; i++) {
+    const s: XhsState = states[i];
+    let mapCount: number = 0;
+    const section: XhsNoteSection | null | undefined = s.note;
+    if (section !== null && section !== undefined) {
+      const map: Record<string, XhsNoteWrap | null | undefined> | null | undefined = section.noteDetailMap;
+      if (map !== null && map !== undefined) {
+        mapCount = Object.keys(map).length;
+      }
+    }
+    const hasDiscovery: boolean = discoveryNote(s) !== null;
+    parts.push(`#${i}(map=${mapCount},noteData=${hasDiscovery ? 'y' : 'n'})`);
+  }
+  return `state=${states.length}:${parts.join(' ')}`;
 }
 
 /** 原分享链接的查询串（含 xsec_token）：小红书**必须**带上它，否则笔记页会被登录墙拦下 */
@@ -362,6 +418,30 @@ function parseState(html: string): XhsState | null {
   return parsed;
 }
 
+/**
+ * 页面里**所有** `window.__INITIAL_STATE__`（最多取 3 段）。
+ *
+ * 为什么不能只取第一段：小红书有的页面会先给一段「只有配置项」的小 state，
+ * 真正的 `note` / `noteData` 在后面另一段里。只认第一段就会误判成「没有笔记数据」。
+ */
+function parseStates(html: string): XhsState[] {
+  const out: XhsState[] = [];
+  const re: RegExp = new RegExp(STATE_RE.source, 'g');
+  let m: RegExpExecArray | null = re.exec(html);
+  while (m !== null && out.length < 3) {
+    const text: string = sanitizeState(m[1]);
+    if (text.length > 0) {
+      try {
+        out.push(JSON.parse(text) as XhsState);
+      } catch (e) {
+        Log.warn(`小红书第 ${out.length + 1} 段 __INITIAL_STATE__ 解析失败（跳过）`);
+      }
+    }
+    m = re.exec(html);
+  }
+  return out;
+}
+
 function exploreHeaders(cookie: string): Record<string, string> {
   const h: Record<string, string> = {};
   h['User-Agent'] = UA_CHROME;
@@ -392,6 +472,31 @@ function discoveryHeaders(cookie: string): Record<string, string> {
 function mediaHeaders(cookie: string): Record<string, string> {
   const h: Record<string, string> = {};
   h['User-Agent'] = UA_CHROME;
+  h['Referer'] = REFERER;
+  if (cookie.length > 0) {
+    h['Cookie'] = cookie;
+  }
+  return h;
+}
+
+/**
+ * 短链落地页专用请求头：**必须是手机 UA + 普通 Accept**。
+ *
+ * 2026-12-11 用同一条真实短链（`xhslink.com/o/…`）实测三种组合：
+ *
+ * | 请求 | 落地页大小 | 结果 |
+ * | --- | --- | --- |
+ * | 桌面 Chrome UA + 完整 Accept（原来 `exploreHeaders` 的做法） | 36.8KB | SPA 外壳，state 里没有任何笔记字段 |
+ * | 桌面 UA 不带 Accept-Encoding | 36.9KB | 同上 |
+ * | **iPhone UA + 普通 Accept** | **62KB** | `noteData.data.noteData` 里标题/正文/图片/作者齐全 |
+ *
+ * 只有手机 UA 拿到的是带数据的 H5 分享页，桌面 UA 拿到的永远是空壳，
+ * 所以短链一律先用手机 UA，桌面 UA 只当兜底。
+ */
+function shortLinkHeaders(cookie: string): Record<string, string> {
+  const h: Record<string, string> = {};
+  h['User-Agent'] = UA_IPHONE;
+  h['accept'] = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
   h['Referer'] = REFERER;
   if (cookie.length > 0) {
     h['Cookie'] = cookie;
@@ -505,6 +610,12 @@ function watermarkFreeOrRaw(raw: string): string {
   if (raw.length === 0) {
     return raw;
   }
+  // 带查询串的是 CDN「已带处理规格」的地址（`…?imageView2/2/w/1080/format/webp`），
+  // 不是 `host/日期/哈希/<图片ID>!规格` 这种形态，硬拆会拼出 `sns-img-bd.xhscdn.com/w/1080/format/webp`
+  // 这种不存在的地址 → 卡片封面一片空白。直接原样返回。
+  if (raw.indexOf('?') >= 0) {
+    return raw;
+  }
   const schemeIndex: number = raw.indexOf('://');
   const afterScheme: string = schemeIndex >= 0 ? raw.substring(schemeIndex + 3) : '';
   const slashIndex: number = afterScheme.indexOf('/');
@@ -523,6 +634,27 @@ function watermarkFreeOrRaw(raw: string): string {
     return raw;
   }
   return `${XHS_IMAGE_CDN}/${id}`;
+}
+
+/**
+ * 卡片缩略图地址：给去水印原图加上 CDN 的 `imageView2` 参数，直接拿小图。
+ *
+ * 2026-12-11 实测（视频笔记封面 / 图集首图都一样）：
+ * - `https://sns-img-bd.xhscdn.com/<id>` → 200 但 Content-Type 是 **application/octet-stream**（ArkUI Image 不解码，卡片空白）；
+ * - 加 `?imageView2/2/w/360/format/jpg` → 200 **image/jpeg**、约 30KB。
+ * 已经带查询串的地址（如 preload 的 `…?imageView2/2/w/1080/format/webp`）原样返回。
+ */
+function thumbUrl(raw: string): string {
+  if (raw.length === 0) {
+    return '';
+  }
+  const converted: string = watermarkFreeOrRaw(raw);
+  if (converted === raw) {
+    // 换算不了（带查询串 / 非标准形态）：原样用原地址，绝不拿拼错的地址去加载
+    return httpsUrl(raw);
+  }
+  const base: string = httpsUrl(converted);
+  return base.indexOf('?') >= 0 ? base : `${base}?imageView2/2/w/360/format/jpg`;
 }
 
 function pushImageMedias(out: VideoMedia[], urls: string[], headers: Record<string, string>): void {
@@ -607,14 +739,15 @@ export class XhsParser implements VideoParser {
       const html: string = await this.fetchPage(
         `${XHS_HOME}/explore/${noteId}${query}`, exploreHeaders(cookie), '小红书笔记页'
       );
-      const state: XhsState | null = parseState(html);
-      if (state === null) {
+      const states: XhsState[] = parseStates(html);
+      if (states.length === 0) {
         this.describeMissingState(attempt, html);
         return attempt;
       }
-      const note: XhsNote | null = stateNote(state, noteId);
+      // 先按 id 精确取，取不到再用「noteDetailMap 第一条」兜底（见 stateNoteLoose 注释）
+      const note: XhsNote | null = noteFromStates(states, noteId);
       if (note === null) {
-        attempt.message = '小红书笔记不存在或已被删除（explore 数据里没有这条笔记）';
+        this.describeNoNote(attempt, html, states, noteId);
         return attempt;
       }
       attempt.noteRead = true;
@@ -635,18 +768,39 @@ export class XhsParser implements VideoParser {
       const html: string = await this.fetchPage(
         `${XHS_HOME}/discovery/item/${noteId}${query}`, discoveryHeaders(cookie), '小红书笔记页'
       );
-      const state: XhsState | null = parseState(html);
-      if (state === null) {
+      const states: XhsState[] = parseStates(html);
+      if (states.length === 0) {
         this.describeMissingState(attempt, html);
         return attempt;
       }
-      const note: XhsNote | null = discoveryNote(state);
+      // discovery 形态优先（需要 state 里的 normalNotePreloadData 当封面），
+      // 拿不到再退一步用 explore 形态的数据（两种页面经常互相内嵌）
+      let note: XhsNote | null = null;
+      let srcState: XhsState | null = null;
+      for (let i = 0; i < states.length; i++) {
+        const found: XhsNote | null = discoveryNote(states[i]);
+        if (found !== null) {
+          note = found;
+          srcState = states[i];
+          break;
+        }
+      }
       if (note === null) {
-        attempt.message = '小红书笔记不存在或已被删除（discovery 数据里没有这条笔记）';
+        for (let i = 0; i < states.length; i++) {
+          const found: XhsNote | null = stateNoteLoose(states[i], noteId);
+          if (found !== null) {
+            note = found;
+            srcState = states[i];
+            break;
+          }
+        }
+      }
+      if (note === null || srcState === null) {
+        this.describeNoNote(attempt, html, states, noteId);
         return attempt;
       }
       attempt.noteRead = true;
-      attempt.result = await this.buildDiscovery(state, note, rawUrl, cookie);
+      attempt.result = await this.buildDiscovery(srcState, note, rawUrl, cookie);
       attempt.ok = true;
       return attempt;
     } catch (e) {
@@ -659,30 +813,40 @@ export class XhsParser implements VideoParser {
     const attempt: XhsAttempt = new XhsAttempt();
     try {
       const url: string = shortUrl.startsWith('http') ? shortUrl : `https://${shortUrl}`;
-      const html: string = await this.fetchPage(url, exploreHeaders(cookie), '小红书笔记页');
-      const state: XhsState | null = parseState(html);
-      if (state === null) {
-        this.describeMissingState(attempt, html);
+      // ① 手机 UA 取落地页（唯一能拿到带笔记数据的版本，见 shortLinkHeaders 的实测表）
+      const mobileHtml: string = await this.fetchPage(url, shortLinkHeaders(cookie), '小红书笔记页');
+      const mobileId: string = noteIdFromHtml(mobileHtml);
+      const mobileStates: XhsState[] = parseStates(mobileHtml);
+      if (mobileStates.length > 0 && await this.tryBuild(attempt, mobileStates, mobileId, url, cookie)) {
         return attempt;
       }
-      const id: string = noteIdFromHtml(html);
+      // ② 桌面 UA 兜底：部分短链仍会 SSR 出 explore 形态的 noteDetailMap
+      const desktopHtml: string = await this.fetchPage(url, exploreHeaders(cookie), '小红书笔记页');
+      const id: string = mobileId.length > 0 ? mobileId : noteIdFromHtml(desktopHtml);
+      const states: XhsState[] = parseStates(desktopHtml);
+      if (states.length > 0 && await this.tryBuild(attempt, states, id, url, cookie)) {
+        return attempt;
+      }
+      // ③ 两次都只是外壳：按拿到的 id **回源**再取一次真正的笔记页（带 xsec_token）
       if (id.length > 0) {
-        const note: XhsNote | null = stateNote(state, id);
-        if (note !== null) {
-          attempt.noteRead = true;
-          attempt.result = await this.buildExplore(note, url, cookie);
-          attempt.ok = true;
+        const token: string = xsecOf(mobileHtml).length > 0 ? xsecOf(mobileHtml) : xsecOf(desktopHtml);
+        const query: string = token.length > 0 ? `?xsec_token=${token}` : '';
+        const page: string = await this.fetchPage(
+          `${XHS_HOME}/explore/${id}${query}`, exploreHeaders(cookie), '小红书笔记页'
+        );
+        const pageStates: XhsState[] = parseStates(page);
+        if (pageStates.length > 0 && await this.tryBuild(attempt, pageStates, id, url, cookie)) {
           return attempt;
         }
-      }
-      const discovery: XhsNote | null = discoveryNote(state);
-      if (discovery !== null) {
-        attempt.noteRead = true;
-        attempt.result = await this.buildDiscovery(state, discovery, url, cookie);
-        attempt.ok = true;
+        this.describeNoNote(attempt, page, pageStates, id);
         return attempt;
       }
-      attempt.message = '小红书落地页里没有笔记数据（noteDetailMap / noteData 都为空）';
+      // ④ 连 id 都没有：把「信息更全的那一次」拿去做诊断
+      if (mobileStates.length >= states.length) {
+        this.describeNoNote(attempt, mobileHtml, mobileStates, mobileId);
+      } else {
+        this.describeNoNote(attempt, desktopHtml, states, id);
+      }
       return attempt;
     } catch (e) {
       attempt.message = (e as Error).message;
@@ -700,6 +864,51 @@ export class XhsParser implements VideoParser {
     attempt.message = '小红书笔记页里没有 __INITIAL_STATE__（页面可能改版，或被风控拦截）';
   }
 
+  /** 在多段 state 里挑一条笔记组装结果：explore 形态优先，再 discovery 形态；成功返回 true */
+  private async tryBuild(
+    attempt: XhsAttempt, states: XhsState[], noteId: string, rawUrl: string, cookie: string
+  ): Promise<boolean> {
+    for (let i = 0; i < states.length; i++) {
+      const note: XhsNote | null = stateNoteLoose(states[i], noteId);
+      if (note !== null) {
+        attempt.noteRead = true;
+        attempt.result = await this.buildExplore(note, rawUrl, cookie);
+        attempt.ok = true;
+        return true;
+      }
+    }
+    for (let i = 0; i < states.length; i++) {
+      const note: XhsNote | null = discoveryNote(states[i]);
+      if (note !== null) {
+        attempt.noteRead = true;
+        attempt.result = await this.buildDiscovery(states[i], note, rawUrl, cookie);
+        attempt.ok = true;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 有 state 但没有笔记数据时的诊断：先排登录墙，再区分「笔记不可见」，最后把结构摘要打进日志。
+   * 这三个提示以前被揉成一句「页面可能改版」，用户没法行动，也查不出真原因。
+   */
+  private describeNoNote(attempt: XhsAttempt, html: string, states: XhsState[], noteId: string): void {
+    if (hasLoginMarker(html)) {
+      attempt.needsLogin = true;
+      attempt.message = LOGIN_REQUIRED_MSG;
+      return;
+    }
+    const notFound: boolean = hasNotFoundMarker(html);
+    Log.warn('小红书落地页没有笔记数据：id=' + maskId(noteId) + ' ' + stateSummary(states) +
+      ' notFound=' + (notFound ? 'y' : 'n') + ' html=' + html.length + 'B');
+    if (notFound) {
+      attempt.message = '这条小红书笔记当前不可浏览（已删除 / 私密 / 仅 App 可见），可先登录小红书再试';
+      return;
+    }
+    attempt.message = '小红书落地页里没有笔记数据（页面未内嵌笔记，可能需要登录后重试）';
+  }
+
   // -------------------------------------------------------- 组装结果
 
   private async buildExplore(note: XhsNote, rawUrl: string, cookie: string): Promise<VideoResult> {
@@ -708,12 +917,10 @@ export class XhsParser implements VideoParser {
     const video: XhsVideoPick | null = pickVideo(note);
     const medias: VideoMedia[] = [];
     const images: VideoMedia[] = [];
-    let cover: string = '';
+    // 封面：视频用首图当封面，纯图集同样用首图做左侧预览
+    const cover: string = thumbUrl(rawImages.length > 0 ? rawImages[0] : '');
     if (video !== null) {
-      // 封面用首图（原实现同口径），只是展示用，不逐张探测可用性
-      cover = httpsUrl(watermarkFreeOrRaw(rawImages.length > 0 ? rawImages[0] : ''));
       medias.push(this.videoMedia(video, headers));
-      Log.info(`小红书视频笔记：清晰度 ${video.quality}`);
     } else if (isVideoNote(note)) {
       // 是视频笔记却没取到直链：明确报错，不要退回图片（把封面当作品图更误导）
       throw new Error('这条小红书笔记是视频，但没有取到视频直链（可能被登录墙或风控拦截）');
@@ -733,7 +940,6 @@ export class XhsParser implements VideoParser {
     result.desc = txt(note.desc);
     result.medias = medias;
     result.images = images;
-    Log.info(`小红书笔记解析完成（explore）：${rawUrl}`);
     return result;
   }
 
@@ -753,13 +959,12 @@ export class XhsParser implements VideoParser {
     const video: XhsVideoPick | null = pickVideo(note);
     const medias: VideoMedia[] = [];
     const images: VideoMedia[] = [];
-    let cover: string = '';
+    // 封面/预览：优先 normalNotePreloadData 的图（比首图更稳），视频与纯图集都要给
+    const coverSource: string = preloadImages.length > 0 ? preloadImages[0]
+      : (rawImages.length > 0 ? rawImages[0] : '');
+    const cover: string = thumbUrl(coverSource);
     if (video !== null) {
-      const coverSource: string = preloadImages.length > 0 ? preloadImages[0]
-        : (rawImages.length > 0 ? rawImages[0] : '');
-      cover = httpsUrl(watermarkFreeOrRaw(coverSource));
       medias.push(this.videoMedia(video, headers));
-      Log.info(`小红书视频笔记：清晰度 ${video.quality}`);
     } else {
       const resolved: ImageResolution = await this.resolveImages(rawImages, headers);
       pushImageMedias(images, resolved.urls, headers);
@@ -776,7 +981,6 @@ export class XhsParser implements VideoParser {
     result.desc = txt(note.desc);
     result.medias = medias;
     result.images = images;
-    Log.info(`小红书笔记解析完成（discovery）：${rawUrl}`);
     return result;
   }
 
@@ -901,4 +1105,57 @@ function discoveryNote(state: XhsState): XhsNote | null {
     return null;
   }
   return note;
+}
+
+/**
+ * 放宽取笔记：先按 id 精确取，取不到再退化为「noteDetailMap 里第一条带 note 的」。
+ *
+ * 为什么需要兜底：短链落地页的 map key 并不总是我们从 HTML 里抠出来的那个 id
+ * （小红书会按 `xsec_token` 重新生成 key，甚至干脆抠不到 id），
+ * 而这些页面只会内嵌**一条**笔记，取第一条就是它。
+ */
+function stateNoteLoose(state: XhsState, noteId: string): XhsNote | null {
+  if (noteId.length > 0) {
+    const exact: XhsNote | null = stateNote(state, noteId);
+    if (exact !== null) {
+      return exact;
+    }
+  }
+  const section: XhsNoteSection | null | undefined = state.note;
+  if (section === null || section === undefined) {
+    return null;
+  }
+  const map: Record<string, XhsNoteWrap | null | undefined> | null | undefined = section.noteDetailMap;
+  if (map === null || map === undefined) {
+    return null;
+  }
+  const keys: string[] = Object.keys(map);
+  for (let i = 0; i < keys.length; i++) {
+    const wrap: XhsNoteWrap | null | undefined = map[keys[i]];
+    if (wrap === null || wrap === undefined) {
+      continue;
+    }
+    const note: XhsNote | null | undefined = wrap.note;
+    if (note !== null && note !== undefined) {
+      return note;
+    }
+  }
+  return null;
+}
+
+/** 扫一遍所有 state 找这条笔记：explore 形态优先，再看 discovery 形态 */
+function noteFromStates(states: XhsState[], noteId: string): XhsNote | null {
+  for (let i = 0; i < states.length; i++) {
+    const found: XhsNote | null = stateNoteLoose(states[i], noteId);
+    if (found !== null) {
+      return found;
+    }
+  }
+  for (let i = 0; i < states.length; i++) {
+    const found: XhsNote | null = discoveryNote(states[i]);
+    if (found !== null) {
+      return found;
+    }
+  }
+  return null;
 }

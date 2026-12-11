@@ -450,7 +450,6 @@ export class BaiduApi implements NetdiskApi, PersonalDriveApi {
     // 5) 不在取链后立刻删转存文件：真机上「删完再下」会在几百 KB 后停住（partial file / 超时），
     //    说明部分 CDN 节点仍会校验文件是否存在。这里改成保留文件、只记日志；
     //    盘内残留由「YunX临时转存」目录承载，后续可做启动时清理。
-    Log.info(`百度转存文件暂不删除：${transferred.path}`);
     return attempt;
   }
 

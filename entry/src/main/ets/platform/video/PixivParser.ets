@@ -238,7 +238,6 @@ export class PixivParser implements VideoParser {
     result.cover = images[0].url;
     result.desc = txt(body.description);
     result.images = images;
-    Log.info(`Pixiv 作品解析完成：${id}，共 ${images.length} 张原图`);
     return result;
   }
 

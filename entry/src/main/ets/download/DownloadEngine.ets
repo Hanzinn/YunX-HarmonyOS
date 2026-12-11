@@ -17,7 +17,6 @@ import { http } from '@kit.NetworkKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Log } from '../common/Log';
-import { DebugLog } from '../common/DebugLog';
 import { HlsDownloader } from './HlsDownloader';
 import { BackgroundKeepAlive } from './BackgroundKeepAlive';
 import { SettingsStore } from '../common/SettingsStore';
@@ -266,8 +265,6 @@ export class DownloadEngine {
     // 「已经规划过」，于是永远只发一条整包请求（不分片、不可续传、进度只有一个点）。
     task.chunks = [];
     task.chunkSize = 0;
-    const headerNames: string = Object.keys(entry.headers).join(',');
-    Log.info(`[DL] 新建任务 ${task.name} size=${entry.size} host=${DebugLog.hostOf(entry.url)} headers=[${headerNames}]`);
     this.tasks.unshift(task);
     this.persist();
     this.touch();
@@ -316,7 +313,6 @@ export class DownloadEngine {
       Log.warn(`[DL] start(${id}) 找不到任务`);
       return;
     }
-    Log.info(`[DL] start(${id}) status=${task.status} chunks=${task.chunks.length}`);
     if (task.status === TaskStatus.DOWNLOADING || task.status === TaskStatus.DONE) {
       Log.warn(`[DL] start(${id}) 跳过：当前状态 ${task.status}`);
       return;
@@ -331,8 +327,6 @@ export class DownloadEngine {
     task.status = TaskStatus.DOWNLOADING;
     this.touch();
     BackgroundKeepAlive.syncActiveCount(this.activeCount());
-    Log.info(`[DL] 开始 ${task.name} total=${task.totalSize} range=${task.rangeSupported} ` +
-      `dir=${SettingsStore.get().saveDir}`);
 
     try {
       await this.ensureDir();
@@ -357,8 +351,6 @@ export class DownloadEngine {
           remaining -= c.done;
         }
         task.recalc();
-        Log.info(`[DL] 按新分片大小重排 ${task.name} chunkSize=${task.chunkSize} ` +
-          `chunks=${task.chunks.length} done=${task.downloaded}`);
         this.persist();
       }
       // 第一次跑这个任务：先用 1KB 探测哪套请求头能拿到数据（结果会写进日志并持久化）
@@ -384,8 +376,6 @@ export class DownloadEngine {
         }
         this.plan(task);
         this.persist();
-        Log.info(`[DL] 规划 ${task.name} total=${task.totalSize} chunkSize=${task.chunkSize} ` +
-          `chunks=${task.chunks.length} range=${task.rangeSupported}`);
       }
       // 不支持 Range 时无法从中间续传：整段重下，避免把整份内容写到偏移位置造成文件损坏
       if (!task.rangeSupported) {
@@ -449,8 +439,11 @@ export class DownloadEngine {
       this.persist();
       this.touch();
       BackgroundKeepAlive.syncActiveCount(this.activeCount());
-      Log.info(`[DL] 结束 ${task.name} status=${task.status} downloaded=${task.downloaded}/${task.totalSize} ` +
-        `error=${task.error.length > 0 ? task.error : '-'}`);
+      // 正常完成不记日志（用户要求日志干净）；只有失败才留一行
+      if (task.status === TaskStatus.FAILED) {
+        Log.warn(`[DL] 结束 ${task.name} 失败：downloaded=${task.downloaded}/${task.totalSize} ` +
+          `error=${task.error.length > 0 ? task.error : '-'}`);
+      }
     }
   }
 
@@ -513,7 +506,6 @@ export class DownloadEngine {
       }
     }
     rt.requests = [];
-    Log.info(`[DL] 暂停 ${id}（在途请求已全部 destroy）`);
     const task = this.find(id);
     // 除了已完成的任务，任何状态（含 QUEUED / DOWNLOADING / 刚失败）都要能落到「已暂停」，
     // 否则界面会停在「下载中」但实际没有任何在途请求，看起来就是「暂停按不动」。
@@ -649,8 +641,6 @@ export class DownloadEngine {
         const code = res.responseCode as number;
         const body = res.result as ArrayBuffer;
         const got = body === undefined || body === null ? 0 : body.byteLength;
-        const cost: number = Date.now() - startedAt;
-        Log.info(`[DL] 头探测 ${item.name} → HTTP ${code} bytes=${got} cost=${cost}ms`);
         if (i === 0 && code >= 400 && got > 0 && got <= 1024) {
           try {
             const bytes = new Uint8Array(body);
@@ -667,7 +657,6 @@ export class DownloadEngine {
           task.headers = item.headers;
           task.variant = item.name;
           task.useHttp2 = item.useHttp2;
-          Log.info(`[DL] 采用请求头变体：${item.name}`);
           return;
         }
       } catch (e) {
@@ -757,8 +746,6 @@ export class DownloadEngine {
         // 不少对象存储不在 HEAD 里声明 accept-ranges，先按支持处理，分片阶段会自愈
         task.rangeSupported = true;
       }
-      Log.info(`[DL] 探测 HTTP ${res.responseCode} len=${len.length > 0 ? len : '-'} ` +
-        `ranges=${ranges.length > 0 ? ranges : '-'}`);
     } catch (e) {
       const err = e as Error;
       if (err.message === HLS_DETECTED) {
@@ -933,8 +920,6 @@ export class DownloadEngine {
         request = handle;
         rt.requests.push(handle);
         const startedAt: number = Date.now();
-        Log.info(`[DL] 分片 ${chunk.index} 请求 bytes=${from}-${to} host=${DebugLog.hostOf(task.url)} ` +
-          `策略=${task.rangeSupported ? 'range' : 'single'} proto=${task.useHttp2 ? 'h2' : 'h1'}`);
         // 总时长按「保守 40KB/s」估算：分片至少 3 分钟，单连接按文件大小算，上限 30 分钟
         const budgetMs: number = task.rangeSupported
           ? 180000
@@ -946,7 +931,6 @@ export class DownloadEngine {
             // 已销毁
           }
         });
-        const cost: number = Date.now() - startedAt;
         if (rt.aborted || rt.generation !== gen) {
           return;
         }
@@ -959,8 +943,6 @@ export class DownloadEngine {
         }
         const body = res.result as ArrayBuffer;
         const got = body === undefined || body === null ? 0 : body.byteLength;
-        const kbps: number = cost > 0 ? Math.round(got / 1024 * 1000 / cost) : 0;
-        Log.info(`[DL] 分片 ${chunk.index} HTTP ${code} bytes=${got} cost=${cost}ms ${kbps}KB/s`);
         if (got <= 0) {
           throw new Error(`响应为空（HTTP ${code}）`);
         }
@@ -1073,7 +1055,6 @@ export class DownloadEngine {
         if (code !== 200 && code !== 206) {
           throw new Error(`下载请求失败：HTTP ${code}`);
         }
-        Log.info(`[DL] 流式结束 HTTP ${code} downloaded=${task.downloaded}`);
         return;
       } catch (e) {
         const err = e as Error;

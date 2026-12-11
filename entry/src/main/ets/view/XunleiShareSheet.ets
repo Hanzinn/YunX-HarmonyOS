@@ -214,7 +214,6 @@ export struct XunleiShareSheet {
       }
       detail.files = list;
       this.statusMsg = `已读取 ${list.length} 项`;
-      Log.info(`迅雷网页模式读取到 ${list.length} 项`);
       this.onFiles(detail);
     } catch (err) {
       const e = err as Error;

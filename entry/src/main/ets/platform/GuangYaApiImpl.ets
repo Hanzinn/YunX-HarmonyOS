@@ -297,7 +297,6 @@ export class GuangYaApi implements NetdiskApi {
     detail.pwdId = GuangYaApi.packPwdId(token, code);
     detail.title = title.length > 0 ? title : GuangYaApi.DEFAULT_TITLE;
     detail.files = files;
-    Log.info(`光鸭打开分享成功：shareId=${id} 根目录 ${files.length} 项`);
     return detail;
   }
 

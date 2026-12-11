@@ -300,7 +300,6 @@ export class DouyinParser implements VideoParser {
         if (!(err instanceof DouyinDataError) || attempt === 1) {
           throw err;
         }
-        Log.warn(`抖音分享页数据不对，换一枚 ttwid 重试：${err.message}`);
       }
     }
     throw lastError;

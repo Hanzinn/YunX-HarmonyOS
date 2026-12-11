@@ -48,8 +48,6 @@ struct AboutPage {
             this.infoRow('鸿蒙仓库', 'github.com/Hanzinn/YunX-HarmonyOS', true)
             Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
             this.infoRow('开源协议', 'AGPL-3.0', false)
-            Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
-            this.infoRow('已知限制', 'BT/磁力、HLS 分片、B 站合轨、个人云盘/上传转存管理未移植', false)
           }
           .width('100%')
           .backgroundColor(AppTheme.cardBg(this.isDark))

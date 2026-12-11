@@ -42,6 +42,13 @@ const NAV_URL: string = 'https://api.bilibili.com/x/web-interface/nav';
 const URL_RE: RegExp = new RegExp('https?://[^\\s]+');
 /** 短链：b23.tv / bili2233.cn（落地页里再取 BV 号） */
 const SHORT_RE: RegExp = new RegExp('(?:b23\\.tv|bili2233\\.cn)/[A-Za-z0-9]+', 'i');
+/**
+ * 短链里**直接带 id** 的形态：`b23.tv/BV1XsC6z8ECR`、`b23.tv/av12345`。
+ *
+ * 2026-12-11 用户分享的就是 `https://b23.tv/BV1XsC6z8ECR` —— BV 号原样躺在短链里，
+ * 之前只认 `bilibili.com/video/…`，于是白白去请求 b23.tv，卡在 DNS 上算「展开失败」。
+ */
+const SHORT_ID_RE: RegExp = new RegExp('(?:b23\\.tv|bili2233\\.cn)/(BV[0-9a-zA-Z]{10}|av\\d+)', 'i');
 const VIDEO_RE: RegExp = new RegExp('bilibili\\.com/video/(BV[0-9a-zA-Z]{10}|av\\d+)', 'i');
 const BV_RE: RegExp = new RegExp('BV[0-9a-zA-Z]{10}');
 /** WBI 计算前要剔除的字符（官方文档口径） */
@@ -257,6 +264,20 @@ function idOfUrl(url: string): string {
     return '';
   }
   return m[1];
+}
+
+/**
+ * 短链形态里**直接带的 id**：`b23.tv/BV1XsC6z8ECR` / `b23.tv/av12345`；
+ * 再退一步，整段文案里出现 `BVxxxxxxxxxx` 也直接认（分享文案里经常带）。
+ * 命中就完全不发网络请求 —— b23.tv 在某些网络里被解析到错误 IP，这一跳能省就省。
+ */
+function idFromShortForm(text: string): string {
+  const m: RegExpExecArray | null = SHORT_ID_RE.exec(text);
+  if (m !== null) {
+    return m[1];
+  }
+  const bv: RegExpExecArray | null = BV_RE.exec(text);
+  return bv !== null ? bv[0] : '';
 }
 
 function isBvId(id: string): boolean {
@@ -557,7 +578,11 @@ export class BilibiliParser implements VideoParser {
     }
     let id: string = idOfUrl(rawUrl);
     if (id.length === 0) {
-      // b23.tv / bili2233.cn：跟随重定向，从落地页里取 BV 号 / av 号
+      // 短链里直接带 BV/av（如 `b23.tv/BV1XsC6z8ECR`）：不联网就能拿到 id，不必去碰 b23.tv 的 DNS
+      id = idFromShortForm(rawUrl);
+    }
+    if (id.length === 0) {
+      // 真·短码（`b23.tv/xxxxx`）：只能跟随重定向，从落地页里取 BV 号 / av 号
       id = await this.resolveShortId(rawUrl, cookie);
     }
     if (id.length === 0) {
@@ -589,7 +614,6 @@ export class BilibiliParser implements VideoParser {
     if (dash !== null) {
       medias.push(trackMedia(dash.videoUrl, 'video', cookie, bvid));
       medias.push(trackMedia(dash.audioUrl, 'audio', cookie, bvid));
-      Log.info(`哔哩哔哩 DASH 分轨解析成功：${bvid}，清晰度编号 ${dash.quality}`);
     } else {
       // ② 退回单文件 durl（未登录 / DASH 不可用），能直接下载播放但清晰度偏低
       const durl: DurlStream = await this.fetchDurl(bvid, cid, cookie);
@@ -619,12 +643,24 @@ export class BilibiliParser implements VideoParser {
    */
   private async resolveShortId(shortUrl: string, cookie: string): Promise<string> {
     const url: string = shortUrl.startsWith('http') ? shortUrl : `https://${shortUrl}`;
-    let res: HttpResponse;
-    try {
-      res = await HttpClient.send(HttpRequest.get(url, headersWith(cookie)));
-    } catch (e) {
-      HttpClient.logFailure('哔哩哔哩短链展开', e as Error);
-      throw new Error('哔哩哔哩短链展开失败：网络异常');
+    let res: HttpResponse | null = null;
+    let lastMessage: string = '';
+    // 短链主机偶尔抽风，重试一次再判死刑（DNS 被污染那种重试也没用，所以只重试一次）
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        res = await HttpClient.send(HttpRequest.get(url, headersWith(cookie)));
+        break;
+      } catch (e) {
+        const err = e as Error;
+        lastMessage = err.message;
+        if (attempt === 0) {
+          Log.warn('哔哩哔哩短链首次展开失败，重试一次');
+        }
+      }
+    }
+    if (res === null) {
+      HttpClient.logFailure('哔哩哔哩短链展开', new Error(lastMessage));
+      throw new Error(BilibiliParser.shortFailureText(url, lastMessage));
     }
     let location: string = res.headers['location'];
     if (typeof location !== 'string') {
@@ -645,6 +681,45 @@ export class BilibiliParser implements VideoParser {
       return bv[0];
     }
     return '';
+  }
+
+  /** 从底层网络错误里抠出它实际连的 IP（鸿蒙 http 的错误 JSON 里有 `tryConnIp`） */
+  private static connIpOf(message: string): string {
+    const key: string = '"tryConnIp":"';
+    const i: number = message.indexOf(key);
+    if (i < 0) {
+      return '';
+    }
+    const start: number = i + key.length;
+    const end: number = message.indexOf('"', start);
+    return end > start ? message.substring(start, end) : '';
+  }
+
+  /** 短链 URL 的主机名（报错文案用） */
+  private static shortHost(url: string): string {
+    const i: number = url.indexOf('://');
+    const rest: string = i >= 0 ? url.substring(i + 3) : url;
+    const slash: number = rest.indexOf('/');
+    return slash > 0 ? rest.substring(0, slash) : rest;
+  }
+
+  /**
+   * 短链展开失败的说明。
+   *
+   * 2026-12-11 真机日志：`code 2300028 Operation timeout` + `tryConnIp=31.13.**.**` +
+   * `tcpDur=0` —— b23.tv 被解析到 Facebook 的地址段，TCP 压根没连上（DNS / 网络层拦截），
+   * 跟解析逻辑无关。这种必须给出能照做的出路，而不是「网络异常」四个字。
+   */
+  private static shortFailureText(url: string, message: string): string {
+    const host: string = BilibiliParser.shortHost(url);
+    const ip: string = BilibiliParser.connIpOf(message);
+    const timeout: boolean = message.indexOf('timeout') >= 0 || message.indexOf('2300028') >= 0;
+    if (timeout && ip.length > 0) {
+      return `哔哩哔哩短链 ${host} 连接超时（被解析到 ${ip}，不是 B 站地址，属于网络/DNS 拦截）。` +
+        '请在浏览器里打开这条短链，把展开后的 bilibili.com/video/BV… 链接或 BV 号粘进来解析。';
+    }
+    return `哔哩哔哩短链 ${host} 展开失败（网络异常）。` +
+      '可在浏览器里打开短链，改用展开后的 bilibili.com/video/BV… 链接或 BV 号解析。';
   }
 
   // -------------------------------------------------------- 接口
@@ -786,7 +861,6 @@ export class BilibiliParser implements VideoParser {
     const signedPlay: BiliPlay | null = await this.playSafe(bvid, cid, extra, cookie, true);
     const fromSigned: DashStream | null = pickDash(signedPlay);
     if (fromSigned !== null) {
-      Log.info('哔哩哔哩 DASH 分轨经 WBI 签名接口取得');
     }
     return fromSigned;
   }
@@ -809,7 +883,6 @@ export class BilibiliParser implements VideoParser {
     play = await this.playSafe(bvid, cid, extra, cookie, true);
     const signed: DurlStream | null = pickDurl(play);
     if (signed !== null) {
-      Log.info('哔哩哔哩单文件直链经 WBI 签名接口取得');
       return signed;
     }
     const code: number = play === null ? -1 : int(play.code, -1);

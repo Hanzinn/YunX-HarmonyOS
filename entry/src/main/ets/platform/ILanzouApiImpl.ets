@@ -376,7 +376,6 @@ export class ILanzouApi implements NetdiskApi {
       throw new Error('分享链接无效：未识别到蓝奏云优享版分享 ID');
     }
     if (pwd.trim().length > 0) {
-      Log.info('蓝奏云优享版分享不支持提取码，已忽略输入的提取码');
     }
     const uuid: string = await this.uuid();
     const files: ShareFile[] = await this.shareList(id, '', uuid);
@@ -555,7 +554,6 @@ export class ILanzouApi implements NetdiskApi {
     }
 
     // 非 JSON：响应已经是文件流（302 被自动跟随）。只能把签名端点本身交给下载引擎
-    Log.info('蓝奏云优享版取链被自动跟随到文件流，回退为返回签名端点地址');
     link.url = redirectUrl;
     link.size = ILanzouApi.responseSize(res.headers);
     return link;

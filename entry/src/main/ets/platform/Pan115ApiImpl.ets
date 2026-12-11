@@ -836,7 +836,6 @@ export class Pan115Api implements NetdiskApi {
       this.checkState(envelope, '获取 115 用户信息失败');
       // 已登录时 state=true、data 是脱敏手机号；校验逻辑与 Android fetchNickname 一致
       const data: string | undefined = envelope.data;
-      Log.info(`115 登录态有效（${typeof data === 'string' ? data : ''}）`);
       return true;
     } catch (err) {
       const e = err as Error;

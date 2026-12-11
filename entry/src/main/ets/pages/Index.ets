@@ -34,6 +34,10 @@ struct Index {
   @State barLightY: number = 0;
   /** 底栏实宽：用于把落点 x 反算成 Tab 下标 */
   @State barWidth: number = 0;
+  /** 根容器高度：判断「上滑是不是从底栏区域起手」 */
+  @State pageH: number = 0;
+  /** 竖向拖动起手的 y（相对根容器），-1 表示还没有起手 */
+  private panStartY: number = -1;
 
   aboutToAppear(): void {
     DownloadEngine.get().load();
@@ -79,10 +83,26 @@ struct Index {
     .backgroundColor(AppTheme.pageBg(this.isDark))
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     // 手指在页面上的竖向拖动也能显隐底栏（对齐 PrefaceAuto 页面容器的 PanGesture）：
-    // 上推 >15 隐藏、下拉 >6 立刻恢复；parallelGesture 不抢子组件（列表）的滚动
+    // 上推 >15 隐藏、下拉 >6 立刻恢复；parallelGesture 不抢子组件（列表）的滚动。
+    // **从底栏区域起手的滑动不参与** —— 用户是在点底栏／抓着底栏按，不该把它滑走。
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const h: number = Number(newArea.height);
+      if (h > 1 && Math.abs(h - this.pageH) > 0.5) {
+        this.pageH = h;
+      }
+    })
     .parallelGesture(
       PanGesture({ direction: PanDirection.Vertical, distance: 8 })
+        .onActionStart((event: GestureEvent) => {
+          this.panStartY = event.fingerList.length > 0 ? event.fingerList[0].localY : -1;
+        })
         .onActionEnd((event: GestureEvent) => {
+          const startY: number = this.panStartY;
+          this.panStartY = -1;
+          const barTop: number = this.pageH - TAB_BAR_HEIGHT - tabBarMarginBottom(this.navBarHeight);
+          if (startY >= 0 && barTop > 0 && startY > barTop - 12) {
+            return;
+          }
           if (event.offsetY < -15) {
             setTabBarVisible(false);
           } else if (event.offsetY > 6) {
@@ -121,22 +141,38 @@ struct Index {
           })
           .hitTestBehavior(HitTestMode.None)
 
-        // 跟手柔光：**只留一层大范围径向渐变**。
-        // 之前还有一颗 84×84 的白色高亮核，浅色底上看起来就是「点一下冒出个圆圈」，
-        // 现在去掉内核、外层也压淡，做成真正的弥散光晕（中心夹在底栏范围内）
-        Circle({ width: 240, height: 240 })
+        // 跟手光晕：**两层**（外层弥散光 + 内层明亮核），对齐 PrefaceAuto 的做法。
+        // 上一版只剩一层、中心才 48%，看起来「只有光没有晕」；这里外层收拢、内层给足亮度：
+        // 内层中心 0.8+ 的白蓝核心 + 外层 0.6 的品牌蓝在中段铺开，视觉上是「一团亮光」而不是一个圆盘。
+        Circle({ width: 260, height: 260 })
           .fill(Color.Transparent)
           .radialGradient({
-            center: [120, 120],
-            radius: 120,
+            center: [130, 130],
+            radius: 130,
             colors: this.isDark
-              ? [['#478FDFFF', 0.0], ['#218FDFFF', 0.34], ['#098FDFFF', 0.68], ['#008FDFFF', 1.0]]
-              : [['#383564E8', 0.0], ['#1C3564E8', 0.34], ['#073564E8', 0.68], ['#003564E8', 1.0]]
+              ? [['#998FDFFF', 0.0], ['#5C8FDFFF', 0.30], ['#1F8FDFFF', 0.62], ['#008FDFFF', 1.0]]
+              : [['#993564E8', 0.0], ['#523564E8', 0.30], ['#173564E8', 0.62], ['#003564E8', 1.0]]
           })
-          .position({ x: this.glowLeft(), y: this.glowTop() })
+          .position({ x: this.glowCx() - 130, y: this.glowCy() - 130 })
           .opacity(this.barLightOn ? 1 : 0)
-          .scale({ x: this.barLightOn ? 1 : 0.82, y: this.barLightOn ? 1 : 0.82 })
+          .scale({ x: this.barLightOn ? 1 : 0.88, y: this.barLightOn ? 1 : 0.88 })
           .animation({ duration: this.barLightOn ? 160 : 320, curve: Curve.EaseOut })
+          .hitTestBehavior(HitTestMode.None)
+
+        // 内层亮核：中心很亮、边缘平滑归零（这是渐变不是实心圆，所以不会出现「一个圆圈」的硬边）
+        Circle({ width: 96, height: 96 })
+          .fill(Color.Transparent)
+          .radialGradient({
+            center: [48, 48],
+            radius: 48,
+            colors: this.isDark
+              ? [['#E6FFFFFF', 0.0], ['#8AFFFFFF', 0.34], ['#26FFFFFF', 0.7], ['#00FFFFFF', 1.0]]
+              : [['#E6EAF3FF', 0.0], ['#8AC9DCFF', 0.34], ['#29A9C6FF', 0.7], ['#00A9C6FF', 1.0]]
+          })
+          .position({ x: this.glowCx() - 48, y: this.glowCy() - 48 })
+          .opacity(this.barLightOn ? 1 : 0)
+          .scale({ x: this.barLightOn ? 1 : 0.6, y: this.barLightOn ? 1 : 0.6 })
+          .animation({ duration: this.barLightOn ? 110 : 300, curve: Curve.EaseOut })
           .hitTestBehavior(HitTestMode.None)
       }
       .width('100%')
@@ -211,17 +247,15 @@ struct Index {
     })
   }
 
-  /** 光晕左上角 x：中心随手指，并夹在底栏宽度内（半径 120） */
-  private glowLeft(): number {
+  /** 光晕中心 x：随手指，夹在底栏宽度内 */
+  private glowCx(): number {
     const maxX: number = Math.max(12, this.barWidth - 12);
-    const cx: number = Math.min(Math.max(this.barLightX, 12), maxX);
-    return cx - 120;
+    return Math.min(Math.max(this.barLightX, 12), maxX);
   }
 
-  /** 光晕左上角 y：中心夹在底栏高度内（半径 120） */
-  private glowTop(): number {
-    const cy: number = Math.min(Math.max(this.barLightY, 8), TAB_BAR_HEIGHT - 8);
-    return cy - 120;
+  /** 光晕中心 y：夹在底栏高度内 */
+  private glowCy(): number {
+    return Math.min(Math.max(this.barLightY, 8), TAB_BAR_HEIGHT - 8);
   }
 
   /** 底栏内 x 坐标 → Tab 下标（3 个 Tab 等分，左右各留 6vp 内边距） */
