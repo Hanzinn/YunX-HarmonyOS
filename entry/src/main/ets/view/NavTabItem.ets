@@ -25,8 +25,6 @@ export struct NavTabItem {
 
   @State private pressed: boolean = false;
   @State private bounceTrigger: number = 0;
-  @State private glowOpacity: number = 0;
-  @State private glowScale: number = 0.65;
 
   /** 只创建一次，避免每次重渲染生成新实例导致动效被重复触发 */
   private readonly bounceEffect: BounceSymbolEffect =
@@ -41,26 +39,11 @@ export struct NavTabItem {
     }
   }
 
-  private triggerGlow(): void {
-    this.glowScale = 0.65;
-    this.glowOpacity = 0.34;
-    animateTo({ duration: 360, curve: Curve.EaseOut }, () => {
-      this.glowScale = 1.25;
-      this.glowOpacity = 0;
-    });
-  }
-
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      // 沉浸光感点击光晕（仅点击时扩散淡出，无常驻底框）
-      Circle()
-        .width(46)
-        .height(46)
-        .fill($r('app.color.brand_primary'))
-        .opacity(this.glowOpacity)
-        .scale({ x: this.glowScale, y: this.glowScale })
-        .hitTestBehavior(HitTestMode.None)
-
+      // 点击光晕统一由底栏负责（Index.bottomBar 的跟手柔光）。
+      // 原来这里还有一颗 46×46 的实心圆形，浅色底上就是一个清晰的「圆」，
+      // 和底栏柔光叠在一起更难看出是光晕 —— 已移除，只留按压形变。
       Column({ space: 2 }) {
         SymbolGlyph(this.icon)
           .fontSize(22)
@@ -85,7 +68,6 @@ export struct NavTabItem {
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {
         this.pressed = true;
-        this.triggerGlow();
       } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
         this.pressed = false;
       }

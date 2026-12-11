@@ -121,32 +121,22 @@ struct Index {
           })
           .hitTestBehavior(HitTestMode.None)
 
-        Circle({ width: 200, height: 200 })
+        // 跟手柔光：**只留一层大范围径向渐变**。
+        // 之前还有一颗 84×84 的白色高亮核，浅色底上看起来就是「点一下冒出个圆圈」，
+        // 现在去掉内核、外层也压淡，做成真正的弥散光晕（中心夹在底栏范围内）
+        Circle({ width: 240, height: 240 })
           .fill(Color.Transparent)
           .radialGradient({
-            center: [100, 100],
-            radius: 100,
+            center: [120, 120],
+            radius: 120,
             colors: this.isDark
-              ? [['#F58FDFFF', 0.0], ['#AD8FDFFF', 0.28], ['#5C8FDFFF', 0.58], ['#008FDFFF', 1.0]]
-              : [['#F03564E8', 0.0], ['#A63564E8', 0.28], ['#4D3564E8', 0.58], ['#003564E8', 1.0]]
+              ? [['#478FDFFF', 0.0], ['#218FDFFF', 0.34], ['#098FDFFF', 0.68], ['#008FDFFF', 1.0]]
+              : [['#383564E8', 0.0], ['#1C3564E8', 0.34], ['#073564E8', 0.68], ['#003564E8', 1.0]]
           })
-          .position({ x: this.barLightX - 100, y: this.barLightY - 100 })
+          .position({ x: this.glowLeft(), y: this.glowTop() })
           .opacity(this.barLightOn ? 1 : 0)
-          .scale({ x: this.barLightOn ? 1 : 0.72, y: this.barLightOn ? 1 : 0.72 })
-          .animation({ duration: this.barLightOn ? 130 : 340, curve: Curve.EaseOut })
-          .hitTestBehavior(HitTestMode.None)
-
-        Circle({ width: 84, height: 84 })
-          .fill(Color.Transparent)
-          .radialGradient({
-            center: [42, 42],
-            radius: 42,
-            colors: [['#FFFFFFFF', 0.0], ['#B3FFFFFF', 0.3], ['#00FFFFFF', 1.0]]
-          })
-          .position({ x: this.barLightX - 42, y: this.barLightY - 42 })
-          .opacity(this.barLightOn ? (this.isDark ? 0.95 : 0.82) : 0)
-          .scale({ x: this.barLightOn ? 1 : 0.6, y: this.barLightOn ? 1 : 0.6 })
-          .animation({ duration: this.barLightOn ? 110 : 300, curve: Curve.EaseOut })
+          .scale({ x: this.barLightOn ? 1 : 0.82, y: this.barLightOn ? 1 : 0.82 })
+          .animation({ duration: this.barLightOn ? 160 : 320, curve: Curve.EaseOut })
           .hitTestBehavior(HitTestMode.None)
       }
       .width('100%')
@@ -219,6 +209,19 @@ struct Index {
         this.barLightOn = false;
       }
     })
+  }
+
+  /** 光晕左上角 x：中心随手指，并夹在底栏宽度内（半径 120） */
+  private glowLeft(): number {
+    const maxX: number = Math.max(12, this.barWidth - 12);
+    const cx: number = Math.min(Math.max(this.barLightX, 12), maxX);
+    return cx - 120;
+  }
+
+  /** 光晕左上角 y：中心夹在底栏高度内（半径 120） */
+  private glowTop(): number {
+    const cy: number = Math.min(Math.max(this.barLightY, 8), TAB_BAR_HEIGHT - 8);
+    return cy - 120;
   }
 
   /** 底栏内 x 坐标 → Tab 下标（3 个 Tab 等分，左右各留 6vp 内边距） */

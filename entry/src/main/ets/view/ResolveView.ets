@@ -88,16 +88,10 @@ export struct ResolveView {
           if (this.needLogin) {
             this.loginBanner()
           }
-          // 解析结果卡片位：**高度写死**，没解析时也占住这段间隙，
-          // 解析完成后卡片出现在这里，平台列表不会往下跳（用户要求「间隙一直保留」）
-          Column() {
-            if (this.detail !== null && this.files.length > 0) {
-              this.resultCard()
-            }
+          // 解析结果卡片：**只有拿到结果才插进来**，没解析时不留空槽（避免中间一大片空白）
+          if (this.detail !== null && this.files.length > 0) {
+            this.resultCard()
           }
-          .width('100%')
-          .height(56)
-          .justifyContent(FlexAlign.Center)
 
           if (this.video !== null) {
             this.videoCard()
