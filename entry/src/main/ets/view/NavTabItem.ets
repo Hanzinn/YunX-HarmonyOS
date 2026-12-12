@@ -2,60 +2,48 @@
  * YunX (云析) 鸿蒙版 - 底部导航页签单项
  * Copyright (C) 2026 CYQawa  (AGPL-3.0)
  *
- * 对齐 PrefaceAuto 的 AuraTabItem：
- * - 图标弹跳（BounceSymbolEffect + EffectDirection.DOWN）
+ * 使用与 HTML 原型同源的线性图标：
  * - 按压内收形变 + 弹簧回弹
- * - 选中态品牌色 + 加粗 + 轻微放大
+ * - 选中态品牌色与轻玻璃胶囊
  */
 
 import { curves } from '@kit.ArkUI';
 import { AppTheme } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
+import { LineIcon } from '../common/LineIcon';
 
 /** 弹性曲线（对齐 AuraWidgets 的 AURA_TAB / AURA_PRESS） */
-const TAB_CURVE: ICurve = curves.springMotion(0.36, 0.82, 0.12);
 const PRESS_CURVE: ICurve = curves.responsiveSpringMotion(0.18, 0.82, 0.12);
 
 @Component
 export struct NavTabItem {
   @Prop title: string = '';
-  @Prop icon: Resource = $r('sys.symbol.house');
-  @Prop @Watch('onSelectedChanged') selected: boolean = false;
+  @Prop icon: string = 'link';
+  @Prop selected: boolean = false;
   @StorageProp('isDarkMode') isDark: boolean = false;
-
   @State private pressed: boolean = false;
-  @State private bounceTrigger: number = 0;
-
-  /** 只创建一次，避免每次重渲染生成新实例导致动效被重复触发 */
-  private readonly bounceEffect: BounceSymbolEffect =
-    new BounceSymbolEffect(EffectScope.WHOLE, EffectDirection.DOWN);
 
   onSelect: () => void = () => {
   };
 
-  private onSelectedChanged(): void {
-    if (this.selected) {
-      this.bounceTrigger += 1;
-    }
-  }
-
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      // 点击光晕统一由底栏负责（Index.bottomBar 的跟手柔光）。
-      // 原来这里还有一颗 46×46 的实心圆形，浅色底上就是一个清晰的「圆」，
-      // 和底栏柔光叠在一起更难看出是光晕 —— 已移除，只留按压形变。
-      Column({ space: 2 }) {
-        SymbolGlyph(this.icon)
-          .fontSize(22)
-          .fontWeight(this.selected ? Weight.strong : Weight.medium)
-          .fontColor(this.selected ? [$r('app.color.brand_primary')] : [AppTheme.textSecondary(this.isDark)])
-          .scale({ x: this.selected ? 1.08 : 1, y: this.selected ? 1.08 : 1 })
-          .animation({ curve: TAB_CURVE })
-          .symbolEffect(this.bounceEffect, this.bounceTrigger)
+      // 选中态使用更实的浅蓝底；只在选中时渲染，避免切换时前一页签淡出闪一下。
+      if (this.selected) {
+        Row()
+          .width('90%')
+          .height(46)
+          .backgroundColor(this.isDark ? '#334F66' : '#D7EBF8')
+          .borderRadius(22)
+          .border({ width: 1, color: this.isDark ? '#4D829FB5' : '#B8DCEE' })
+          .hitTestBehavior(HitTestMode.None)
+      }
+      Column({ space: 4 }) {
+        LineIcon({ name: this.icon, iconSize: 20, tone: this.selected ? 'brand' : 'muted' })
         Text(this.title)
           .fontSize(Type.cap)
-          .fontWeight(this.selected ? Weight.strong : Weight.medium)
-          .fontColor(this.selected ? $r('app.color.brand_primary') : AppTheme.textSecondary(this.isDark))
+          .fontWeight(Weight.normal)
+          .fontColor(this.selected ? AppTheme.brand(this.isDark) : AppTheme.textMuted(this.isDark))
       }
       .justifyContent(FlexAlign.Center)
       .scale({ x: this.pressed ? 0.92 : 1, y: this.pressed ? 0.92 : 1 })

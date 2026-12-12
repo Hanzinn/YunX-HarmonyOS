@@ -7,8 +7,10 @@
  */
 
 import { promptAction, router } from '@kit.ArkUI';
-import { AppTheme } from '../common/SystemBar';
+import { AppTheme, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
+import { GlassBackground } from '../common/GlassBackground';
+import { LineIcon } from '../common/LineIcon';
 import { platformDisplayName, platformLogo, SharePlatform } from '../model/Platform';
 import { VideoPlatform, videoPlatformDisplayName } from '../platform/NetdiskApi';
 import { PlatformRegistry } from '../platform/PlatformRegistry';
@@ -21,6 +23,7 @@ import { LoginSheet } from '../view/LoginSheet';
 struct AccountsPage {
   @StorageProp('isDarkMode') isDark: boolean = false;
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
+  @StorageProp('sys_nav_bar_height') navBarH: number = 20;
   @StorageProp('accountStatusTick') statusTick: number = 0;
   @State cookieVersion: number = 0;
   @State showLogin: boolean = false;
@@ -45,19 +48,24 @@ struct AccountsPage {
   }
 
   build() {
-    Column() {
-      this.header()
-      Scroll() {
-        Column({ space: 20 }) {
-          this.netdiskGroup()
-          this.videoGroup()
+    Stack() {
+      GlassBackground()
+      Column() {
+        this.header()
+        Scroll() {
+          Column({ space: 20 }) {
+            this.netdiskGroup()
+            this.videoGroup()
+          }
+          .width('100%')
+          .padding({ left: 24, right: 24, top: 8, bottom: Math.max(32, this.navBarH + 12) })
         }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 8, bottom: 32 })
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
       }
-      .layoutWeight(1)
-      .scrollBar(BarState.Off)
-      .align(Alignment.Top)
+      .width('100%')
+      .height('100%')
     }
     .width('100%')
     .height('100%')
@@ -90,14 +98,14 @@ struct AccountsPage {
       Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
       Row({ space: 10 }) {
         Button() {
-          SymbolGlyph($r('sys.symbol.chevron_left'))
-            .fontSize(Type.head)
-            .fontColor([AppTheme.textPrimary(this.isDark)])
+          LineIcon({ name: 'back', iconSize: 18, tone: 'muted' })
         }
         .width(34)
         .height(34)
-        .backgroundColor(AppTheme.chipBg(this.isDark))
-        .borderRadius(10)
+        .padding(0)
+        .backgroundColor(AppTheme.glassBg(this.isDark))
+        .borderRadius(12)
+        .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
         .onClick(() => {
           router.back();
         })
@@ -105,6 +113,8 @@ struct AccountsPage {
           .fontSize(Type.title)
           .fontWeight(Weight.strong)
           .fontColor(AppTheme.textPrimary(this.isDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
 
         Row({ space: 5 }) {
@@ -112,11 +122,9 @@ struct AccountsPage {
             LoadingProgress()
               .width(14)
               .height(14)
-              .color($r('app.color.brand_primary'))
+              .color(AppTheme.brand(this.isDark))
           } else {
-            SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-              .fontSize(14)
-              .fontColor([AppTheme.textPrimary(this.isDark)])
+            LineIcon({ name: 'refresh', iconSize: 14, tone: 'muted' })
           }
           Text(AccountMonitor.get().isChecking() && this.statusTick >= 0 ? '检测中' : '检测状态')
             .fontSize(Type.cap)
@@ -124,16 +132,16 @@ struct AccountsPage {
             .fontColor(AppTheme.textPrimary(this.isDark))
         }
         .padding({ left: 10, right: 12, top: 6, bottom: 6 })
-        .backgroundColor(AppTheme.cardBg(this.isDark))
+        .backgroundColor(AppTheme.glassBg(this.isDark))
         .borderRadius(16)
-        .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+        .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
         .onClick(() => {
           this.runManualCheck();
         })
       }
       .width('100%')
-      .height(48)
-      .padding({ left: 16, right: 16 })
+      .height(HEADER_CONTENT_HEIGHT)
+      .padding({ left: 24, right: 24 })
     }
     .width('100%')
   }
@@ -177,40 +185,59 @@ struct AccountsPage {
 
       Column() {
         ForEach(PlatformRegistry.allPlatforms(), (p: SharePlatform, index: number) => {
-          Row({ space: 12 }) {
+          Row({ space: 10 }) {
             Image(platformLogo(p))
               .width(32)
               .height(32)
               .borderRadius(9)
-            Text(platformDisplayName(p))
-              .fontSize(Type.body)
-              .fontColor(AppTheme.textPrimary(this.isDark))
-              .layoutWeight(1)
-            if (SettingsStore.get().getCookie(p).length > 0) {
-              if (this.statusTick >= 0 && AccountMonitor.get().stateOf(p) === 'invalid') {
-                Text('已失效')
-                  .fontSize(Type.cap)
-                  .fontWeight(Weight.medium)
-                  .fontColor($r('app.color.danger'))
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .backgroundColor(AppTheme.dangerBg(this.isDark))
-                  .borderRadius(10)
-              } else if (this.statusTick >= 0 && AccountMonitor.get().stateOf(p) === 'checking') {
-                Text('校验中')
-                  .fontSize(Type.cap)
-                  .fontColor(AppTheme.textSecondary(this.isDark))
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .backgroundColor(AppTheme.chipBg(this.isDark))
-                  .borderRadius(10)
+            Column({ space: 5 }) {
+              Text(platformDisplayName(p))
+                .fontSize(Type.body)
+                .fontColor(AppTheme.textPrimary(this.isDark))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+              if (SettingsStore.get().getCookie(p).length > 0) {
+                if (this.statusTick >= 0 && AccountMonitor.get().stateOf(p) === 'invalid') {
+                  Text('已失效')
+                    .fontSize(Type.cap)
+                    .fontWeight(Weight.medium)
+                    .fontColor($r('app.color.danger'))
+                    .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                    .backgroundColor(AppTheme.dangerBg(this.isDark))
+                    .borderRadius(10)
+                } else if (this.statusTick >= 0 && AccountMonitor.get().stateOf(p) === 'checking') {
+                  Text('校验中')
+                    .fontSize(Type.cap)
+                    .fontColor(AppTheme.textSecondary(this.isDark))
+                    .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                    .backgroundColor(AppTheme.chipBg(this.isDark))
+                    .borderRadius(10)
+                } else if (this.statusTick >= 0 && AccountMonitor.get().stateOf(p) === 'unknown') {
+                  Text('待验证')
+                    .fontSize(Type.cap)
+                    .fontColor($r('app.color.warning'))
+                    .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                    .backgroundColor(AppTheme.warningBg(this.isDark))
+                    .borderRadius(10)
+                } else {
+                  Text('已登录')
+                    .fontSize(Type.cap)
+                    .fontWeight(Weight.medium)
+                    .fontColor($r('app.color.success'))
+                    .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                    .backgroundColor(AppTheme.successBg(this.isDark))
+                    .borderRadius(10)
+                }
               } else {
-                Text('已登录')
+                Text('未登录')
                   .fontSize(Type.cap)
-                  .fontWeight(Weight.medium)
-                  .fontColor($r('app.color.success'))
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .backgroundColor(AppTheme.successBg(this.isDark))
-                  .borderRadius(10)
+                  .fontColor(AppTheme.textMuted(this.isDark))
               }
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            if (SettingsStore.get().getCookie(p).length > 0) {
               Button('退出')
                 .fontSize(Type.cap)
                 .height(26)
@@ -227,14 +254,8 @@ struct AccountsPage {
                   AppStorage.setOrCreate('accountVersion', v);
                   promptAction.showToast({ message: `已退出${platformDisplayName(p)}` });
                 })
-            } else {
-              Text('未登录')
-                .fontSize(Type.cap)
-                .fontColor(AppTheme.textSecondary(this.isDark))
             }
-            SymbolGlyph($r('sys.symbol.chevron_right'))
-              .fontSize(Type.sub)
-              .fontColor([AppTheme.textSecondary(this.isDark)])
+            LineIcon({ name: 'arrow', iconSize: 15, tone: 'muted' })
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 13, bottom: 13 })
@@ -249,10 +270,10 @@ struct AccountsPage {
         }, (p: SharePlatform) => `${p}_${this.cookieVersion}`)
       }
       .width('100%')
-      .backgroundColor(AppTheme.cardBg(this.isDark))
-      .borderRadius(16)
-      .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
-      .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
+      .backgroundColor(AppTheme.glassBg(this.isDark))
+      .borderRadius(18)
+      .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+      .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
       .clip(true)
     }
     .width('100%')
@@ -278,31 +299,35 @@ struct AccountsPage {
 
       Column() {
         ForEach(this.videoPlatforms(), (p: VideoPlatform, index: number) => {
-          Row({ space: 12 }) {
+          Row({ space: 10 }) {
             Image(this.videoIcon(p))
               .width(32)
               .height(32)
               .borderRadius(9)
-            Text(videoPlatformDisplayName(p))
-              .fontSize(Type.body)
-              .fontColor(AppTheme.textPrimary(this.isDark))
-              .layoutWeight(1)
-            if (SettingsStore.get().getVideoCookie(p).length > 0) {
-              Text('已设置')
-                .fontSize(Type.cap)
-                .fontWeight(Weight.medium)
-                .fontColor($r('app.color.success'))
-                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                .backgroundColor(AppTheme.successBg(this.isDark))
-                .borderRadius(10)
-            } else {
-              Text('未设置')
-                .fontSize(Type.cap)
-                .fontColor(AppTheme.textSecondary(this.isDark))
+            Column({ space: 5 }) {
+              Text(videoPlatformDisplayName(p))
+                .fontSize(Type.body)
+                .fontColor(AppTheme.textPrimary(this.isDark))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+              if (SettingsStore.get().getVideoCookie(p).length > 0) {
+                Text('已设置')
+                  .fontSize(Type.cap)
+                  .fontWeight(Weight.medium)
+                  .fontColor($r('app.color.success'))
+                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                  .backgroundColor(AppTheme.successBg(this.isDark))
+                  .borderRadius(10)
+              } else {
+                Text('未设置')
+                  .fontSize(Type.cap)
+                  .fontColor(AppTheme.textSecondary(this.isDark))
+              }
             }
-            SymbolGlyph($r('sys.symbol.chevron_right'))
-              .fontSize(Type.sub)
-              .fontColor([AppTheme.textSecondary(this.isDark)])
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            LineIcon({ name: 'arrow', iconSize: 15, tone: 'muted' })
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 13, bottom: 13 })
@@ -318,10 +343,10 @@ struct AccountsPage {
         }, (p: VideoPlatform) => `${p}_${this.cookieVersion}`)
       }
       .width('100%')
-      .backgroundColor(AppTheme.cardBg(this.isDark))
-      .borderRadius(16)
-      .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
-      .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
+      .backgroundColor(AppTheme.glassBg(this.isDark))
+      .borderRadius(18)
+      .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+      .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
       .clip(true)
     }
     .width('100%')
@@ -341,12 +366,11 @@ struct AccountsPage {
           .fontColor(AppTheme.textPrimary(this.isDark))
           .layoutWeight(1)
         Button() {
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(Type.body)
-            .fontColor([AppTheme.textSecondary(this.isDark)])
+          LineIcon({ name: 'close', iconSize: 16, tone: 'muted' })
         }
         .width(30)
         .height(30)
+        .padding(0)
         .backgroundColor(AppTheme.chipBg(this.isDark))
         .borderRadius(9)
         .onClick(() => {
@@ -356,7 +380,7 @@ struct AccountsPage {
       .width('100%')
 
       Text('从浏览器开发者工具复制该站点的 Cookie 请求头粘贴到下方，用于高清画质或登录态解析。')
-        .fontSize(Type.cap)
+        .fontSize(Type.sub)
         .fontColor(AppTheme.textSecondary(this.isDark))
         .width('100%')
 
@@ -364,10 +388,11 @@ struct AccountsPage {
         .height(140)
         .backgroundColor(AppTheme.inputBg(this.isDark))
         .borderRadius(12)
-        .border({ width: 1, color: AppTheme.divider(this.isDark) })
+        .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
         .fontSize(Type.sub)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .placeholderColor(AppTheme.textSecondary(this.isDark))
+        .placeholderFont({ size: Type.sub, weight: Weight.normal })
         .padding(12)
         .onChange((val: string) => {
           this.videoCookieInput = val;
@@ -394,7 +419,7 @@ struct AccountsPage {
           .fontSize(Type.body)
           .fontWeight(Weight.medium)
           .height(42)
-          .backgroundColor($r('app.color.brand_primary'))
+          .backgroundColor(AppTheme.buttonBg(this.isDark))
           .fontColor(Color.White)
           .borderRadius(12)
           .layoutWeight(1)
@@ -411,7 +436,7 @@ struct AccountsPage {
       .width('100%')
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 16, bottom: 24 })
+    .padding({ left: 24, right: 24, top: 16, bottom: Math.max(24, this.navBarH + 12) })
   }
 
   // ---------- 数据 ----------

@@ -2,16 +2,13 @@
  * YunX (云析) 鸿蒙版 - 我的页
  * Copyright (C) 2026 CYQawa  (AGPL-3.0)
  *
- * 结构：
- *   账号中心（标题 + 管理按钮 + 两条统计行，横线分隔）
- *   设置 / 关于 / 调试日志（三个二级页入口）
- *
- * 账号列表本身不在这里展开，点「管理」进 pages/AccountsPage 看完整列表，
- * 避免首页被十几个平台行撑长。
+ * 账号中心卡片、独立账号统计与工具列表，按冰蓝玻璃参考的层次排布。
+ * 账号列表不在这里展开，点「管理」进入 pages/AccountsPage。
  */
 
 import { router } from '@kit.ArkUI';
 import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT, onContentScroll, setTabBarVisible } from '../common/SystemBar';
+import { LineIcon } from '../common/LineIcon';
 import { Type, Weight } from '../common/Type';
 import { PlatformRegistry } from '../platform/PlatformRegistry';
 import { VideoPlatform } from '../platform/NetdiskApi';
@@ -49,12 +46,13 @@ export struct ProfileView {
     Column() {
       this.header()
       Scroll() {
-        Column({ space: 14 }) {
+        Column({ space: 0 }) {
           this.accountCenterCard()
           this.entryCard()
+          this.profileFooter()
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 8, bottom: this.bottomPad() })
+        .padding({ left: 24, right: 24, top: 10, bottom: this.bottomPad() })
         .opacity(this.appeared ? 1 : 0)
         .translate({ y: this.appeared ? 0 : 10 })
         .animation({ duration: 260, curve: Curve.EaseOut })
@@ -62,7 +60,6 @@ export struct ProfileView {
       .layoutWeight(1)
       .scrollBar(BarState.Off)
       .align(Alignment.Top)
-      // 底栏显隐：上滑看更多 → 隐藏；下拉 / 滚到顶底 → 立刻恢复
       .onScroll((xOffset: number, yOffset: number) => {
         onContentScroll(yOffset);
       })
@@ -88,177 +85,182 @@ export struct ProfileView {
       }
       .width('100%')
       .height(HEADER_CONTENT_HEIGHT)
-      .padding({ left: 20, right: 20 })
+      .padding({ left: 24, right: 24 })
     }
     .width('100%')
   }
 
-  /** 账号中心：图标 + 标题 + 管理按钮，下面是紧凑的两条统计行 */
+  /** 账号入口 + 内嵌统计：上半是图标/标题/管理，下半是网盘与视频数量。 */
   @Builder
   accountCenterCard() {
-    Column({ space: 0 }) {
-      // 第一层：图标 + 标题 + 管理
+    Column() {
       Row({ space: 12 }) {
-        Column() {
-          SymbolGlyph($r('sys.symbol.person_fill'))
-            .fontSize(17)
-            .fontColor([$r('app.color.brand_primary')])
-        }
-        .width(34)
-        .height(34)
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(AppTheme.brandTint(this.isDark))
-        .borderRadius(10)
+      Column() {
+        LineIcon({ name: 'person', iconSize: 24, tone: 'brand' })
+      }
+      .width(45)
+      .height(45)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(AppTheme.brandTint(this.isDark))
+      .borderRadius(15)
 
-        Column({ space: 2 }) {
-          Text('账号中心')
-            .fontSize(Type.head)
-            .fontWeight(Weight.strong)
-            .fontColor(AppTheme.textPrimary(this.isDark))
-          if (this.invalidCount > 0) {
-            Text(`有 ${this.invalidCount} 个账号已失效，点击管理重新登录`)
-              .fontSize(Type.cap)
-              .fontColor($r('app.color.danger'))
-          } else {
-            Text('登录后可解析对应平台及管理云盘')
-              .fontSize(Type.cap)
-              .fontColor(AppTheme.textSecondary(this.isDark))
-          }
+      Column({ space: 4 }) {
+        Text('账号中心')
+          .fontSize(Type.head)
+          .fontWeight(Weight.medium)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+        if (this.invalidCount > 0) {
+          Text(`有 ${this.invalidCount} 个账号已失效，点击管理重新登录`)
+            .fontSize(Type.cap)
+            .fontColor($r('app.color.danger'))
+        } else {
+          Text('连接你的平台，内容触手可及')
+            .fontSize(Type.cap)
+            .fontColor(AppTheme.textMuted(this.isDark))
         }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        // 标题与副标题区域整块可点：直接进账号管理，不用非得去点右边的小按钮
-        .onClick(() => {
-          router.pushUrl({ url: 'pages/AccountsPage' });
-        })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      .onClick(() => {
+        router.pushUrl({ url: 'pages/AccountsPage' });
+      })
 
-        Button() {
-          Row({ space: 4 }) {
-            Text('管理')
-              .fontSize(Type.cap)
-              .fontWeight(Weight.medium)
-              .fontColor($r('app.color.brand_primary'))
-            SymbolGlyph($r('sys.symbol.chevron_right'))
-              .fontSize(12)
-              .fontColor([$r('app.color.brand_primary')])
-          }
+      Button() {
+        Row({ space: 3 }) {
+          Text('管理')
+            .fontSize(Type.cap)
+            .fontWeight(Weight.normal)
+            .fontColor(AppTheme.brand(this.isDark))
+          LineIcon({ name: 'arrow', iconSize: 12, tone: 'brand' })
         }
-        .height(28)
-        .padding({ left: 6, right: 2 })
-        // 无底色：纯文字 + 箭头，不再是一颗胶囊按钮
-        .backgroundColor(Color.Transparent)
-        .onClick(() => {
-          router.pushUrl({ url: 'pages/AccountsPage' });
-        })
+      }
+      .height(32)
+      .padding({ left: 6, right: 4 })
+      .backgroundColor(Color.Transparent)
+      .onClick(() => {
+        router.pushUrl({ url: 'pages/AccountsPage' });
+      })
       }
       .width('100%')
-      .padding({ left: 4, right: 4, top: 12, bottom: 10 })
 
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 4, right: 4 })
+      Divider()
+        .color(AppTheme.divider(this.isDark))
+        .strokeWidth(1)
+        .margin({ top: 14 })
 
-      // 第二层：网盘 + 视频平台合并同一行（直接内联避免 @Builder 按值传参不刷新）
-      Row({ space: 12 }) {
-        Row({ space: 8 }) {
-          Text('网盘')
-            .fontSize(Type.sub)
-            .fontColor(AppTheme.textSecondary(this.isDark))
-
-          Stack({ alignContent: Alignment.Start }) {
-            Row()
-              .width('100%')
-              .height(5)
-              .backgroundColor(AppTheme.divider(this.isDark))
-              .borderRadius(4)
-            if (this.netdiskCount > 0) {
-              Row()
-                .width(`${Math.max(18, Math.round(this.netdiskCount / Math.max(1, PlatformRegistry.allPlatforms().length) * 100))}%`)
-                .height(5)
-                .backgroundColor($r('app.color.brand_primary'))
-                .borderRadius(4)
-            }
-          }
-          .width(56)
-          .height(5)
-          .borderRadius(4)
-          .clip(true)
-
-          Text(`${this.netdiskCount}/${PlatformRegistry.allPlatforms().length}`)
-            .fontSize(Type.sub)
-            .fontWeight(Weight.medium)
-            .fontColor(this.netdiskCount > 0 ? $r('app.color.success') : AppTheme.textPrimary(this.isDark))
-        }
-        .layoutWeight(1)
-
-        Divider()
-          .vertical(true)
-          .height(14)
-          .color(AppTheme.divider(this.isDark))
-
-        Row({ space: 8 }) {
-          Text('视频')
-            .fontSize(Type.sub)
-            .fontColor(AppTheme.textSecondary(this.isDark))
-
-          Stack({ alignContent: Alignment.Start }) {
-            Row()
-              .width('100%')
-              .height(5)
-              .backgroundColor(AppTheme.divider(this.isDark))
-              .borderRadius(4)
-            if (this.videoCount > 0) {
-              Row()
-                .width(`${Math.max(18, Math.round(this.videoCount / Math.max(1, this.videoPlatforms().length) * 100))}%`)
-                .height(5)
-                .backgroundColor($r('app.color.brand_primary'))
-                .borderRadius(4)
-            }
-          }
-          .width(56)
-          .height(5)
-          .borderRadius(4)
-          .clip(true)
-
-          Text(`${this.videoCount}/${this.videoPlatforms().length}`)
-            .fontSize(Type.sub)
-            .fontWeight(Weight.medium)
-            .fontColor(this.videoCount > 0 ? $r('app.color.success') : AppTheme.textPrimary(this.isDark))
-        }
-        .layoutWeight(1)
-      }
-      .width('100%')
-      // 左内距 50 = 图标 34 + 间距 12 + 页边距 4：网盘 / 视频与「账号中心」标题左对齐
-      .padding({ left: 50, right: 4, top: 10, bottom: 10 })
+      this.accountStats()
     }
     .width('100%')
-    // 化繁为简：不要卡片底 / 描边 / 圆角 / 阴影，直接平铺，靠分隔线分组
+    .padding({ left: 13, right: 13, top: 14, bottom: 12 })
+    .backgroundColor(AppTheme.glassBg(this.isDark))
+    .borderRadius(18)
+    .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+    .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
   }
 
-  /** 个人云盘 / 设置 / 调试日志 / 关于 */
+  /** 卡片内统计行：短进度条允许收缩，不扩展为通栏长条。 */
+  @Builder
+  accountStats() {
+    Row({ space: 16 }) {
+      Row({ space: 7 }) {
+        Text('网盘')
+          .fontSize(Type.cap)
+          .fontColor(AppTheme.textMuted(this.isDark))
+          .maxLines(1)
+          .flexShrink(0)
+        Stack({ alignContent: Alignment.Start }) {
+          Row()
+            .width('100%')
+            .height(4)
+            .backgroundColor(AppTheme.divider(this.isDark))
+            .borderRadius(4)
+          if (this.netdiskCount > 0) {
+            Row()
+              .width(`${Math.round(this.netdiskCount / Math.max(1, PlatformRegistry.allPlatforms().length) * 100)}%`)
+              .height(4)
+              .backgroundColor(AppTheme.brand(this.isDark))
+              .borderRadius(4)
+          }
+        }
+        .width(40)
+        .height(4)
+        .flexShrink(1)
+        .borderRadius(4)
+        .clip(true)
+        Text(`${this.netdiskCount}/${PlatformRegistry.allPlatforms().length}`)
+          .fontSize(Type.cap)
+          .fontWeight(Weight.normal)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .maxLines(1)
+          .flexShrink(0)
+      }
+      .layoutWeight(1)
+
+      Row({ space: 7 }) {
+        Text('视频')
+          .fontSize(Type.cap)
+          .fontColor(AppTheme.textMuted(this.isDark))
+          .maxLines(1)
+          .flexShrink(0)
+        Stack({ alignContent: Alignment.Start }) {
+          Row()
+            .width('100%')
+            .height(4)
+            .backgroundColor(AppTheme.divider(this.isDark))
+            .borderRadius(4)
+          if (this.videoCount > 0) {
+            Row()
+              .width(`${Math.round(this.videoCount / Math.max(1, this.videoPlatforms().length) * 100)}%`)
+              .height(4)
+              .backgroundColor(AppTheme.brand(this.isDark))
+              .borderRadius(4)
+          }
+        }
+        .width(40)
+        .height(4)
+        .flexShrink(1)
+        .borderRadius(4)
+        .clip(true)
+        Text(`${this.videoCount}/${this.videoPlatforms().length}`)
+          .fontSize(Type.cap)
+          .fontWeight(Weight.normal)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .maxLines(1)
+          .flexShrink(0)
+      }
+      .layoutWeight(1)
+    }
+    .width('100%')
+    .padding({ top: 12 })
+  }
+
+  /** 个人云盘、设置、日志和关于沿用现有二级页面跳转。 */
   @Builder
   entryCard() {
-    Column() {
-      this.entryRow($r('sys.symbol.folder_fill'), '#0EA5E9', 0,
-        '个人云盘', '浏览个人网盘文件、容量配额、新建/重命名/删除', () => {
+    Column({ space: 0 }) {
+      this.entryRow('folder', 'brand', 0, '个人云盘', '浏览文件、管理容量与目录', () => {
         router.pushUrl({ url: 'pages/CloudDrivePage' });
       })
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 50 })
-      this.entryRow($r('sys.symbol.gearshape_fill'), '#4C8BF5', 0,
-        '设置', '外观、下载并发、分片大小、剪贴板', () => {
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
+      this.entryRow('gear', 'brand', 0, '设置', '外观、下载与剪贴板偏好', () => {
         router.pushUrl({ url: 'pages/SettingsPage' });
       })
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 50 })
-      this.entryRow($r('sys.symbol.doc_text_fill'), '#D97706', 1,
-        '调试日志', '查看解析与下载过程，可复制或导出', () => {
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
+      this.entryRow('file', 'amber', 1, '调试日志', '查看、复制与导出异常日志', () => {
         router.pushUrl({ url: 'pages/DebugLogPage' });
       })
-      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 50 })
-      this.entryRow($r('sys.symbol.info_circle_fill'), '#059669', 2,
-        '关于', '版本信息、上游对照与开源许可', () => {
+      Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
+      this.entryRow('info', 'green', 2, '关于云析', '版本信息与开源许可', () => {
         router.pushUrl({ url: 'pages/AboutPage' });
       })
     }
     .width('100%')
-    // 化繁为简：不要卡片底 / 描边 / 圆角 / 阴影，直接平铺，靠分隔线分组
+    .padding({ left: 12, right: 12 })
+    .margin({ top: 16 })
+    .backgroundColor(AppTheme.glassBg(this.isDark))
+    .borderRadius(18)
+    .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+    .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
   }
 
   private entryIconBg(kind: number): string {
@@ -272,39 +274,54 @@ export struct ProfileView {
   }
 
   @Builder
-  entryRow(icon: Resource, iconColor: string, bgKind: number, title: string, desc: string, onTap: () => void) {
+  entryRow(icon: string, tone: string, bgKind: number, title: string, desc: string, onTap: () => void) {
     Row({ space: 12 }) {
       Column() {
-        SymbolGlyph(icon)
-          .fontSize(17)
-          .fontColor([iconColor])
+        LineIcon({ name: icon, iconSize: 17, tone: tone })
       }
-      .width(34)
-      .height(34)
+      .width(33)
+      .height(33)
       .justifyContent(FlexAlign.Center)
       .backgroundColor(this.entryIconBg(bgKind))
       .borderRadius(10)
 
-      Column({ space: 2 }) {
+      Column({ space: 5 }) {
         Text(title)
-          .fontSize(Type.body)
+          .fontSize(Type.sub)
           .fontWeight(Weight.medium)
           .fontColor(AppTheme.textPrimary(this.isDark))
         Text(desc)
           .fontSize(Type.cap)
-          .fontColor(AppTheme.textSecondary(this.isDark))
+          .fontColor(AppTheme.textMuted(this.isDark))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
-      SymbolGlyph($r('sys.symbol.chevron_right'))
-        .fontSize(Type.sub)
-        .fontColor([AppTheme.textSecondary(this.isDark)])
+      LineIcon({ name: 'arrow', iconSize: 13, tone: 'muted' })
     }
     .width('100%')
-    .padding({ left: 4, right: 4, top: 13, bottom: 13 })
+    .padding({ top: 20, bottom: 20 })
     .onClick(() => {
       onTap();
     })
+  }
+
+  @Builder
+  profileFooter() {
+    Column({ space: 8 }) {
+      LineIcon({ name: 'cloud', iconSize: 21, tone: 'brand' })
+        .opacity(0.5)
+      Text('云析 · 让内容自由抵达')
+        .fontSize(Type.cap)
+        .fontWeight(Weight.normal)
+        .fontColor(AppTheme.textMuted(this.isDark))
+        .letterSpacing(1)
+        .textAlign(TextAlign.Center)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Center)
+    .margin({ top: 40 })
   }
 
   private loggedNetdiskCount(): number {

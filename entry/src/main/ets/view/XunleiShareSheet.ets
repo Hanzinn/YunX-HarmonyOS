@@ -14,6 +14,7 @@ import { webview } from '@kit.ArkWeb';
 import { Log } from '../common/Log';
 import { AppTheme } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
+import { LineIcon } from '../common/LineIcon';
 import { ShareDetail, ShareFile } from '../model/ShareModels';
 import { SharePlatform } from '../model/Platform';
 
@@ -92,9 +93,7 @@ export struct XunleiShareSheet {
           .fontColor(AppTheme.textPrimary(this.isDark))
           .layoutWeight(1)
         Button() {
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(Type.body)
-            .fontColor([AppTheme.textSecondary(this.isDark)])
+          LineIcon({ name: 'close', iconSize: Type.body, tone: 'muted' })
         }
         .width(30)
         .height(30)
@@ -105,13 +104,13 @@ export struct XunleiShareSheet {
         })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 14, bottom: 8 })
+      .padding({ left: 24, right: 24, top: 14, bottom: 8 })
 
       Text('迅雷验证码签名已轮换，接口路线不可用；这里直接打开官方分享页，文件列表会自动读取。')
         .fontSize(Type.cap)
         .fontColor(AppTheme.textSecondary(this.isDark))
         .width('100%')
-        .padding({ left: 16, right: 16, bottom: 8 })
+        .padding({ left: 24, right: 24, bottom: 8 })
 
       Stack() {
         Web({ src: this.targetUrl, controller: this.controller })
@@ -139,7 +138,7 @@ export struct XunleiShareSheet {
           LoadingProgress()
             .width(28)
             .height(28)
-            .color($r('app.color.brand_primary'))
+            .color(AppTheme.brand(this.isDark))
         }
       }
       .width('100%')
@@ -155,9 +154,9 @@ export struct XunleiShareSheet {
           .fontSize(Type.sub)
           .fontWeight(Weight.medium)
           .height(38)
-          .padding({ left: 16, right: 16 })
+          .padding({ left: 24, right: 24 })
           .enabled(!this.extracting)
-          .backgroundColor($r('app.color.brand_primary'))
+          .backgroundColor(AppTheme.buttonBg(this.isDark))
           .fontColor(Color.White)
           .borderRadius(12)
           .onClick(() => {
@@ -165,7 +164,7 @@ export struct XunleiShareSheet {
           })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 18 })
+      .padding({ left: 24, right: 24, top: 10, bottom: 18 })
     }
     .width('100%')
     .height('100%')

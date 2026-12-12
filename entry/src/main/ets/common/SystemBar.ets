@@ -75,60 +75,87 @@ export function onContentScroll(deltaY: number): void {
   }
 }
 
-/** 页面/组件级动态主题色（跟随 @StorageProp('isDarkMode') 调用处自动刷新） */
+/** 冰蓝玻璃主题：环境色与半透明面板分开，弹窗使用不透明底色保证可读性。 */
 export class AppTheme {
   static pageBg(isDark: boolean): string {
-    return isDark ? '#10131A' : '#F3F5F9';
+    return isDark ? '#101923' : '#F3F9FC';
+  }
+  static ambientTop(isDark: boolean): string {
+    return isDark ? '#182D3C' : '#E1F2FB';
+  }
+  static ambientBottom(isDark: boolean): string {
+    return isDark ? '#1B2338' : '#EAF0FC';
+  }
+  static brand(isDark: boolean): string {
+    return isDark ? '#83C4ED' : '#3A80B5';
+  }
+  /** 白字实心按钮用较深蓝色，与图标强调色分开以保证深色模式对比。 */
+  static buttonBg(isDark: boolean): string {
+    return isDark ? '#346F9B' : '#58A2CD';
+  }
+  static textMuted(isDark: boolean): string {
+    return isDark ? '#9AAEBF' : '#839BAB';
+  }
+  static loginBorder(isDark: boolean): string {
+    return isDark ? '#588B86' : '#A0C7C4';
+  }
+  static glassBg(isDark: boolean): string {
+    return isDark ? '#B8203040' : '#87FFFFFF';
+  }
+  static glassBorder(isDark: boolean): string {
+    return isDark ? '#3D829FB5' : '#FFFFFFFF';
+  }
+  static glassShadow(isDark: boolean): string {
+    return isDark ? '#24000000' : '#0D537B9C';
   }
   static cardBg(isDark: boolean): string {
-    return isDark ? '#1B2029' : '#FFFFFF';
+    return isDark ? '#1C2A38' : '#F8FCFF';
   }
   static cardBorder(isDark: boolean): string {
-    return isDark ? '#1AFFFFFF' : '#0D182233';
+    return isDark ? '#304657' : '#DCEAF3';
   }
   static cardShadow(isDark: boolean): string {
-    return isDark ? '#38000000' : '#0F182233';
+    return AppTheme.glassShadow(isDark);
   }
   static inputBg(isDark: boolean): string {
-    return isDark ? '#131720' : '#F6F8FC';
+    return isDark ? '#B3142332' : '#82FFFFFF';
   }
   static brandTint(isDark: boolean): string {
-    return isDark ? '#1E3354' : '#EAF1FE';
+    return isDark ? '#253F54' : '#E3F1FA';
   }
   static successBg(isDark: boolean): string {
-    return isDark ? '#143328' : '#E7F7F0';
+    return isDark ? '#183C34' : '#E7F5F0';
   }
   static warningBg(isDark: boolean): string {
-    return isDark ? '#382914' : '#FEF3E2';
+    return isDark ? '#382E20' : '#FBF2E4';
   }
   static textPrimary(isDark: boolean): string {
-    return isDark ? '#E8EBF0' : '#182233';
+    return isDark ? '#E1EEF7' : '#29475A';
   }
   static textSecondary(isDark: boolean): string {
-    return isDark ? '#8A93A6' : '#7A8699';
+    return isDark ? '#9AAEBF' : '#6C879A';
   }
   static divider(isDark: boolean): string {
-    return isDark ? '#262C38' : '#EFF1F5';
+    return isDark ? '#304352' : '#DCEAF3';
   }
   static chipBg(isDark: boolean): string {
-    return isDark ? '#262C38' : '#F0F4FA';
+    return isDark ? '#293E50' : '#A6FFFFFF';
   }
   static chipBgActive(isDark: boolean): string {
-    return isDark ? '#1E3A63' : '#E3EDFD';
+    return isDark ? '#30516A' : '#E3F1FA';
   }
   static dangerBg(isDark: boolean): string {
-    return isDark ? '#3A1D1D' : '#FEF2F2';
+    return isDark ? '#3A2529' : '#FCEFED';
   }
-  /** 底栏底色：对齐 PrefaceAuto「沉浸光感 · 中透明」档（浅色 #59FFFFFF≈35%、深色 #4D000000≈30%），
-   *  配合 backgroundEffect 模糊，内容从底下透出来才看得见文字 */
+  /** 中透明玻璃底栏，配合背景模糊，保留内容透出与跟手光感。 */
   static barBg(isDark: boolean): string {
-    return isDark ? '#4D000000' : '#59FFFFFF';
+    return isDark ? '#66203040' : '#59FFFFFF';
   }
   static barBorder(isDark: boolean): string {
-    return isDark ? '#4DFFFFFF' : '#B3FFFFFF';
+    return isDark ? '#3D829FB5' : '#E6FFFFFF';
   }
   static barShadow(isDark: boolean): string {
-    return isDark ? '#73000000' : '#1F1B2A46';
+    return isDark ? '#48000000' : '#1C537B9C';
   }
   static loginBannerBg(isDark: boolean): string {
     return isDark ? '#3A2C14' : '#FDF3E3';
@@ -137,16 +164,16 @@ export class AppTheme {
     return isDark ? '#E8B36A' : '#8A4B00';
   }
   static errorBg(isDark: boolean): string {
-    return isDark ? '#3A1D1D' : '#FEF2F2';
+    return isDark ? '#3A2529' : '#FCEFED';
   }
   static statusDoneBg(isDark: boolean): string {
-    return isDark ? '#17362B' : '#E8F8F2';
+    return isDark ? '#183C34' : '#E7F5F0';
   }
   static gradientEnd(isDark: boolean): string {
-    return isDark ? '#2B4C7E' : '#7BA8F9';
+    return isDark ? '#456B9B' : '#5686C7';
   }
   static headerSubText(): string {
-    return '#C9DBFD';
+    return '#DCEEF8';
   }
 }
 
@@ -155,7 +182,7 @@ export function applySystemBars(win: window.Window, isDark: boolean): void {
   try {
     // ⚠️ 顺序关键：必须先设窗口底色，再开全屏布局。
     // 反过来全屏布局生效瞬间窗口底色仍是默认透明，转场首帧会露出桌面。
-    win.setWindowBackgroundColor(isDark ? '#0C1019' : '#F3F5F9');
+    win.setWindowBackgroundColor(AppTheme.pageBg(isDark));
     win.setWindowLayoutFullScreen(true);
     win.setWindowSystemBarProperties({
       statusBarColor: '#00000000',

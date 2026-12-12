@@ -2,47 +2,47 @@
   "color": [
     {
       "name": "start_window_background",
-      "value": "#FFFFFF"
+      "value": "#F3F9FC"
     },
     {
       "name": "brand_primary",
-      "value": "#4C8BF5"
+      "value": "#3A80B5"
     },
     {
       "name": "brand_primary_dark",
-      "value": "#3B6FD4"
+      "value": "#326F9F"
     },
     {
       "name": "brand_gradient_end",
-      "value": "#7BA8F9"
+      "value": "#5686C7"
     },
     {
       "name": "page_background",
-      "value": "#F3F5F9"
+      "value": "#F3F9FC"
     },
     {
       "name": "card_background",
-      "value": "#FFFFFF"
+      "value": "#F8FCFF"
     },
     {
       "name": "text_primary",
-      "value": "#182233"
+      "value": "#29475A"
     },
     {
       "name": "text_secondary",
-      "value": "#7A8699"
+      "value": "#6C879A"
     },
     {
       "name": "divider",
-      "value": "#EFF1F5"
+      "value": "#DCEAF3"
     },
     {
       "name": "chip_bg",
-      "value": "#F0F4FA"
+      "value": "#F4FAFE"
     },
     {
       "name": "chip_bg_active",
-      "value": "#E3EDFD"
+      "value": "#E3F1FA"
     },
     {
       "name": "success",

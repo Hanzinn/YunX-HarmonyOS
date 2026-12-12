@@ -1,0 +1,18 @@
+<!-- YunX (云析) 鸿蒙版 - 冰蓝玻璃环境背景
+Copyright (C) 2026 CYQawa (AGPL-3.0)
+由 docs/ui-concepts/generate-icons.mjs 生成。 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="900" viewBox="0 0 440 900" preserveAspectRatio="none">
+  <defs>
+    <radialGradient id="top" gradientUnits="userSpaceOnUse" cx="440" cy="45" r="570" gradientTransform="translate(440 45) scale(0.77 1) translate(-440 -45)">
+      <stop offset="0" stop-color="#234354" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#234354" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="middle" gradientUnits="userSpaceOnUse" cx="0" cy="576" r="530" gradientTransform="translate(0 576) scale(0.83 1) translate(0 -576)">
+      <stop offset="0" stop-color="#243353" stop-opacity="0.4"/>
+      <stop offset="1" stop-color="#243353" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="440" height="900" fill="#101923"/>
+  <rect width="440" height="900" fill="url(#middle)"/>
+  <rect width="440" height="900" fill="url(#top)"/>
+</svg>

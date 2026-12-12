@@ -22,6 +22,7 @@ import { SettingsStore } from '../common/SettingsStore';
 import { AccountMonitor } from '../common/AccountMonitor';
 import { AppTheme } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
+import { LineIcon } from '../common/LineIcon';
 import { platformDisplayName, platformLogo, SharePlatform } from '../model/Platform';
 import { PlatformRegistry } from '../platform/PlatformRegistry';
 
@@ -134,7 +135,7 @@ export struct LoginSheet {
             LoadingProgress()
               .width(28)
               .height(28)
-              .color($r('app.color.brand_primary'))
+              .color(AppTheme.brand(this.isDark))
           }
         }
         .width('100%')
@@ -162,9 +163,7 @@ export struct LoginSheet {
           .layoutWeight(1)
         if (this.profile.url.length > 0) {
           Button() {
-            SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-              .fontSize(Type.body)
-              .fontColor([AppTheme.textSecondary(this.isDark)])
+            LineIcon({ name: 'refresh', iconSize: Type.body, tone: 'muted' })
           }
           .width(30)
           .height(30)
@@ -178,9 +177,7 @@ export struct LoginSheet {
           })
         }
         Button() {
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(Type.body)
-            .fontColor([AppTheme.textSecondary(this.isDark)])
+          LineIcon({ name: 'close', iconSize: Type.body, tone: 'muted' })
         }
         .width(30)
         .height(30)
@@ -200,7 +197,7 @@ export struct LoginSheet {
       }
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 14, bottom: 10 })
+    .padding({ left: 24, right: 24, top: 14, bottom: 10 })
   }
 
   @Builder
@@ -251,7 +248,10 @@ export struct LoginSheet {
           .fontSize(Type.body)
           .height(38)
           .enabled(!this.busy)
-          .backgroundColor($r('app.color.brand_primary'))
+          .backgroundColor(AppTheme.buttonBg(this.isDark))
+          .fontColor(Color.White)
+          .borderRadius(12)
+          .padding({ left: 16, right: 16 })
           .onClick(() => {
             this.probe(false);
           })
@@ -259,7 +259,7 @@ export struct LoginSheet {
       .width('100%')
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 10, bottom: 16 })
+    .padding({ left: 24, right: 24, top: 10, bottom: 16 })
   }
 
   /**

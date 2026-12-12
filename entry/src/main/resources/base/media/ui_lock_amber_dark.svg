@@ -1,0 +1,4 @@
+<!-- YunX (云析) 鸿蒙版 - 线性图标 lock
+Copyright (C) 2026 CYQawa (AGPL-3.0)
+由 docs/ui-concepts/generate-icons.mjs 生成，请修改生成器或 HTML 图形来源。 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#D9B374" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V6a4 4 0 0 1 8 0v4m-4 4v3"/></svg>

@@ -13,8 +13,11 @@
 import { promptAction, router } from '@kit.ArkUI';
 import { Log } from '../common/Log';
 import { SettingsStore } from '../common/SettingsStore';
-import { AppTheme } from '../common/SystemBar';
+import { AppTheme, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
+import { GlassBackground } from '../common/GlassBackground';
+import { LineIcon } from '../common/LineIcon';
+import { FileVisual } from '../common/FileVisual';
 import { DownloadEngine } from '../download/DownloadEngine';
 import { platformDisplayName, platformLogo, SharePlatform } from '../model/Platform';
 import { ShareFile } from '../model/ShareModels';
@@ -38,6 +41,7 @@ class DriveCrumb {
 struct CloudDrivePage {
   @StorageProp('isDarkMode') isDark: boolean = false;
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
+  @StorageProp('sys_nav_bar_height') navBarH: number = 20;
   @State activePlatform: SharePlatform = SharePlatform.QUARK;
   @State files: ShareFile[] = [];
   @State crumbs: DriveCrumb[] = [];
@@ -72,85 +76,101 @@ struct CloudDrivePage {
   }
 
   build() {
-    Column({ space: 0 }) {
-      this.header()
-      this.platformTabs()
+    Stack() {
+      GlassBackground()
+      Column({ space: 0 }) {
+        this.header()
+        this.platformTabs()
 
-      if (!this.isLoggedIn()) {
-        this.notLoggedInState()
-      } else {
-        Column({ space: 10 }) {
-          if (this.quota !== null && this.quota.total > 0) {
-            this.quotaCard()
-          }
-          this.toolbarRow()
+        if (!this.isLoggedIn()) {
+          this.notLoggedInState()
+        } else {
+          Column({ space: 10 }) {
+            if (this.quota !== null && this.quota.total > 0) {
+              this.quotaCard()
+            }
+            this.toolbarRow()
 
-          if (this.loading) {
-            Column({ space: 10 }) {
-              LoadingProgress()
-                .width(32)
-                .height(32)
-                .color($r('app.color.brand_primary'))
-              Text('正在加载云盘文件…')
-                .fontSize(Type.sub)
-                .fontColor(AppTheme.textSecondary(this.isDark))
-            }
-            .width('100%')
-            .layoutWeight(1)
-            .justifyContent(FlexAlign.Center)
-          } else if (this.errorMsg.length > 0) {
-            Column({ space: 12 }) {
-              SymbolGlyph($r('sys.symbol.exclamationmark_triangle_fill'))
-                .fontSize(36)
-                .fontColor([$r('app.color.danger')])
-              Text(this.errorMsg)
-                .fontSize(Type.sub)
-                .fontColor(AppTheme.textSecondary(this.isDark))
-                .textAlign(TextAlign.Center)
-                .padding({ left: 24, right: 24 })
-              Button('重试')
-                .fontSize(Type.sub)
-                .height(34)
-                .padding({ left: 18, right: 18 })
-                .backgroundColor($r('app.color.brand_primary'))
-                .fontColor(Color.White)
-                .borderRadius(17)
-                .onClick(() => {
-                  this.loadCurrentDir();
-                })
-            }
-            .width('100%')
-            .layoutWeight(1)
-            .justifyContent(FlexAlign.Center)
-          } else if (this.filteredFiles().length === 0) {
-            Column({ space: 10 }) {
-              SymbolGlyph($r('sys.symbol.folder_fill'))
-                .fontSize(38)
-                .fontColor([AppTheme.textSecondary(this.isDark)])
-              Text(this.searchKeyword.length > 0 ? '没有匹配的文件' : '当前目录为空')
-                .fontSize(Type.sub)
-                .fontColor(AppTheme.textSecondary(this.isDark))
-            }
-            .width('100%')
-            .layoutWeight(1)
-            .justifyContent(FlexAlign.Center)
-          } else {
-            List({ space: 8 }) {
-              ForEach(this.filteredFiles(), (item: ShareFile) => {
-                ListItem() {
-                  this.fileRow(item)
+            if (this.loading) {
+              Column({ space: 10 }) {
+                LoadingProgress()
+                  .width(32)
+                  .height(32)
+                  .color(AppTheme.brand(this.isDark))
+                Text('正在加载云盘文件…')
+                  .fontSize(Type.sub)
+                  .fontColor(AppTheme.textSecondary(this.isDark))
+              }
+              .width('100%')
+              .layoutWeight(1)
+              .justifyContent(FlexAlign.Center)
+            } else if (this.errorMsg.length > 0) {
+              Column({ space: 12 }) {
+                LineIcon({ name: 'info', iconSize: 36, tone: 'danger' })
+                Text(this.errorMsg)
+                  .fontSize(Type.sub)
+                  .fontColor(AppTheme.textSecondary(this.isDark))
+                  .textAlign(TextAlign.Center)
+                  .padding({ left: 24, right: 24 })
+                Button('重试')
+                  .fontSize(Type.sub)
+                  .height(34)
+                  .padding({ left: 18, right: 18 })
+                  .backgroundColor(AppTheme.buttonBg(this.isDark))
+                  .fontColor(Color.White)
+                  .borderRadius(17)
+                  .onClick(() => {
+                    this.loadCurrentDir();
+                  })
+              }
+              .width('100%')
+              .layoutWeight(1)
+              .justifyContent(FlexAlign.Center)
+            } else if (this.filteredFiles().length === 0) {
+              Column({ space: 10 }) {
+                LineIcon({ name: 'folder', iconSize: 38, tone: 'muted' })
+                Text(this.searchKeyword.length > 0 ? '没有匹配的文件' : '当前目录为空')
+                  .fontSize(Type.sub)
+                  .fontColor(AppTheme.textSecondary(this.isDark))
+              }
+              .width('100%')
+              .layoutWeight(1)
+              .justifyContent(FlexAlign.Center)
+            } else {
+              Column() {
+                List({ space: 0 }) {
+                  ForEach(this.filteredFiles(), (item: ShareFile, index: number) => {
+                    ListItem() {
+                      Column() {
+                        this.fileRow(item)
+                        if (index < this.filteredFiles().length - 1) {
+                          Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 60 })
+                        }
+                      }
+                      .width('100%')
+                    }
+                  }, (item: ShareFile) => `${item.fid}_${item.name}_${item.size}`)
                 }
-              }, (item: ShareFile) => `${item.fid}_${item.name}_${item.size}`)
+                .width('100%')
+                .layoutWeight(1)
+                .scrollBar(BarState.Off)
+              }
+              .width('100%')
+              .layoutWeight(1)
+              .backgroundColor(AppTheme.glassBg(this.isDark))
+              .borderRadius(18)
+              .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+              .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
+              .clip(true)
             }
-            .width('100%')
-            .layoutWeight(1)
-            .scrollBar(BarState.Off)
           }
+          .width('100%')
+          .layoutWeight(1)
+          .padding({ left: 24, right: 24, top: 8, bottom: Math.max(16, this.navBarH + 12) })
         }
-        .width('100%')
-        .layoutWeight(1)
-        .padding({ left: 16, right: 16, top: 8, bottom: 16 })
       }
+      .width('100%')
+      .height('100%')
     }
     .width('100%')
     .height('100%')
@@ -202,14 +222,14 @@ struct CloudDrivePage {
       Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
       Row({ space: 10 }) {
         Button() {
-          SymbolGlyph($r('sys.symbol.chevron_left'))
-            .fontSize(Type.head)
-            .fontColor([AppTheme.textPrimary(this.isDark)])
+          LineIcon({ name: 'back', iconSize: 18, tone: 'muted' })
         }
         .width(34)
         .height(34)
-        .backgroundColor(AppTheme.chipBg(this.isDark))
-        .borderRadius(10)
+        .padding(0)
+        .backgroundColor(AppTheme.glassBg(this.isDark))
+        .borderRadius(12)
+        .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
         .onClick(() => {
           router.back();
         })
@@ -218,40 +238,42 @@ struct CloudDrivePage {
           .fontSize(Type.title)
           .fontWeight(Weight.strong)
           .fontColor(AppTheme.textPrimary(this.isDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
 
         if (this.isLoggedIn()) {
           Button() {
-            SymbolGlyph($r('sys.symbol.plus'))
-              .fontSize(Type.head)
-              .fontColor([$r('app.color.brand_primary')])
+            LineIcon({ name: 'folder_add', iconSize: 18, tone: 'brand' })
           }
           .width(34)
           .height(34)
-          .backgroundColor(AppTheme.brandTint(this.isDark))
+          .padding(0)
+          .backgroundColor(AppTheme.chipBg(this.isDark))
           .borderRadius(10)
+          .accessibilityText('新建文件夹')
           .onClick(() => {
             this.folderNameInput = '';
             this.showNewFolder = true;
           })
 
           Button() {
-            SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-              .fontSize(Type.body)
-              .fontColor([AppTheme.textPrimary(this.isDark)])
+            LineIcon({ name: 'refresh', iconSize: 16, tone: 'muted' })
           }
           .width(34)
           .height(34)
+          .padding(0)
           .backgroundColor(AppTheme.chipBg(this.isDark))
           .borderRadius(10)
+          .accessibilityText('刷新目录')
           .onClick(() => {
             this.loadCurrentDir();
           })
         }
       }
       .width('100%')
-      .height(48)
-      .padding({ left: 16, right: 16 })
+      .height(HEADER_CONTENT_HEIGHT)
+      .padding({ left: 24, right: 24 })
     }
     .width('100%')
   }
@@ -271,17 +293,15 @@ struct CloudDrivePage {
               .fontWeight(this.activePlatform === p ? Weight.medium : Weight.normal)
               .fontColor(this.activePlatform === p ? Color.White : AppTheme.textPrimary(this.isDark))
             if (SettingsStore.get().getCookie(p).length > 0 && this.activePlatform !== p) {
-              SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
-                .fontSize(12)
-                .fontColor([$r('app.color.success')])
+              LineIcon({ name: 'check', iconSize: 12, tone: 'green' })
             }
           }
           .padding({ left: 10, right: 12, top: 7, bottom: 7 })
-          .backgroundColor(this.activePlatform === p ? $r('app.color.brand_primary') : AppTheme.cardBg(this.isDark))
+          .backgroundColor(this.activePlatform === p ? AppTheme.buttonBg(this.isDark) : AppTheme.glassBg(this.isDark))
           .borderRadius(16)
           .border({
             width: 1,
-            color: this.activePlatform === p ? Color.Transparent : AppTheme.cardBorder(this.isDark)
+            color: this.activePlatform === p ? Color.Transparent : AppTheme.glassBorder(this.isDark)
           })
           .onClick(() => {
             if (this.activePlatform !== p) {
@@ -294,7 +314,7 @@ struct CloudDrivePage {
           })
         }, (p: SharePlatform) => p)
       }
-      .padding({ left: 16, right: 16, top: 6, bottom: 6 })
+      .padding({ left: 24, right: 24, top: 6, bottom: 6 })
     }
     .scrollable(ScrollDirection.Horizontal)
     .scrollBar(BarState.Off)
@@ -323,28 +343,30 @@ struct CloudDrivePage {
       })
         .width('100%')
         .height(5)
-        .color(this.quotaPercent() > 90 ? $r('app.color.danger') : $r('app.color.brand_primary'))
+        .color(this.quotaPercent() > 90 ? $r('app.color.danger') : AppTheme.brand(this.isDark))
         .backgroundColor(AppTheme.divider(this.isDark))
         .borderRadius(3)
     }
     .width('100%')
-    .padding(12)
-    .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(14)
-    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+    .padding(14)
+    .backgroundColor(AppTheme.glassBg(this.isDark))
+    .borderRadius(18)
+    .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+    .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
   }
 
   @Builder
   toolbarRow() {
     Column({ space: 8 }) {
       TextInput({ text: this.searchKeyword, placeholder: '搜索当前目录文件' })
-        .height(38)
-        .backgroundColor(AppTheme.cardBg(this.isDark))
-        .borderRadius(12)
-        .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+        .height(40)
+        .backgroundColor(AppTheme.inputBg(this.isDark))
+        .borderRadius(14)
+        .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
         .fontSize(Type.sub)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .placeholderColor(AppTheme.textSecondary(this.isDark))
+        .placeholderFont({ size: Type.sub, weight: Weight.normal })
         .padding({ left: 12, right: 12 })
         .onChange((v: string) => {
           this.searchKeyword = v;
@@ -354,17 +376,15 @@ struct CloudDrivePage {
         Row({ space: 8 }) {
           Button() {
             Row({ space: 4 }) {
-              SymbolGlyph($r('sys.symbol.chevron_left'))
-                .fontSize(Type.cap)
-                .fontColor([$r('app.color.brand_primary')])
+              LineIcon({ name: 'back', iconSize: 13, tone: 'brand' })
               Text('上一级')
                 .fontSize(Type.cap)
-                .fontColor($r('app.color.brand_primary'))
+                .fontColor(AppTheme.brand(this.isDark))
             }
           }
           .height(28)
           .padding({ left: 10, right: 12 })
-          .backgroundColor(AppTheme.brandTint(this.isDark))
+          .backgroundColor(AppTheme.chipBg(this.isDark))
           .borderRadius(14)
           .onClick(() => {
             this.goBackDir();
@@ -385,11 +405,10 @@ struct CloudDrivePage {
 
   @Builder
   fileRow(item: ShareFile) {
-    Row({ space: 10 }) {
+    Row({ space: 6 }) {
       Column() {
-        SymbolGlyph(item.isDir ? $r('sys.symbol.folder_fill') : this.fileIcon(item.name))
-          .fontSize(Type.head)
-          .fontColor([item.isDir ? $r('app.color.brand_primary') : AppTheme.textSecondary(this.isDark)])
+        LineIcon({ name: item.isDir ? 'folder' : FileVisual.nameOf(item.name), iconSize: 18,
+          tone: item.isDir ? 'brand' : FileVisual.toneOf(item.name) })
       }
       .width(38)
       .height(38)
@@ -404,6 +423,7 @@ struct CloudDrivePage {
           .fontColor(AppTheme.textPrimary(this.isDark))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
         Text(item.isDir ? '文件夹' : DownloadEngine.formatSize(item.size))
           .fontSize(Type.cap)
           .fontColor(AppTheme.textSecondary(this.isDark))
@@ -417,40 +437,42 @@ struct CloudDrivePage {
       })
 
       if (item.isDir) {
-        Button('打开')
-          .fontSize(Type.cap)
-          .height(30)
-          .padding({ left: 12, right: 12 })
-          .backgroundColor(AppTheme.chipBg(this.isDark))
-          .fontColor(AppTheme.textPrimary(this.isDark))
-          .borderRadius(9)
-          .onClick(() => {
-            this.openDir(item);
-          })
+        Button() {
+          LineIcon({ name: 'arrow', iconSize: 16, tone: 'brand' })
+        }
+        .width(30)
+        .height(30)
+        .padding(0)
+        .accessibilityText('打开文件夹')
+        .backgroundColor(Color.Transparent)
+        .borderRadius(9)
+        .onClick(() => {
+          this.openDir(item);
+        })
       } else {
         Button() {
-          SymbolGlyph($r('sys.symbol.arrow_down_circle'))
-            .fontSize(Type.body)
-            .fontColor([Color.White])
+          LineIcon({ name: 'download', iconSize: 16, tone: 'brand' })
         }
-        .width(32)
-        .height(32)
-        .backgroundColor($r('app.color.brand_primary'))
+        .width(30)
+        .height(30)
+        .padding(0)
+        .backgroundColor(AppTheme.brandTint(this.isDark))
         .borderRadius(9)
+        .accessibilityText('下载文件')
         .onClick(() => {
           this.downloadPersonalFile(item);
         })
       }
 
       Button() {
-        SymbolGlyph($r('sys.symbol.doc_text'))
-          .fontSize(Type.sub)
-          .fontColor([AppTheme.textSecondary(this.isDark)])
+        LineIcon({ name: 'edit', iconSize: 15, tone: 'muted' })
       }
-      .width(32)
-      .height(32)
-      .backgroundColor(AppTheme.chipBg(this.isDark))
+      .width(30)
+      .height(30)
+      .padding(0)
+      .backgroundColor(Color.Transparent)
       .borderRadius(9)
+      .accessibilityText('重命名')
       .onClick(() => {
         this.renameTarget = item;
         this.renameInput = item.name;
@@ -458,23 +480,20 @@ struct CloudDrivePage {
       })
 
       Button() {
-        SymbolGlyph($r('sys.symbol.trash'))
-          .fontSize(Type.sub)
-          .fontColor([$r('app.color.danger')])
+        LineIcon({ name: 'trash', iconSize: 15, tone: 'danger' })
       }
-      .width(32)
-      .height(32)
-      .backgroundColor(AppTheme.dangerBg(this.isDark))
+      .width(30)
+      .height(30)
+      .padding(0)
+      .backgroundColor(Color.Transparent)
       .borderRadius(9)
+      .accessibilityText('删除')
       .onClick(() => {
         this.confirmDelete(item);
       })
     }
     .width('100%')
-    .padding(12)
-    .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(14)
-    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+    .padding({ left: 14, right: 8, top: 12, bottom: 12 })
   }
 
   @Builder
@@ -499,7 +518,7 @@ struct CloudDrivePage {
         .fontWeight(Weight.medium)
         .height(40)
         .padding({ left: 22, right: 22 })
-        .backgroundColor($r('app.color.brand_primary'))
+        .backgroundColor(AppTheme.buttonBg(this.isDark))
         .fontColor(Color.White)
         .borderRadius(20)
         .onClick(() => {
@@ -531,6 +550,9 @@ struct CloudDrivePage {
         .height(42)
         .backgroundColor(AppTheme.inputBg(this.isDark))
         .borderRadius(12)
+        .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+        .placeholderColor(AppTheme.textMuted(this.isDark))
+        .placeholderFont({ size: Type.sub, weight: Weight.normal })
         .fontSize(Type.sub)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .onChange((v: string) => {
@@ -540,6 +562,9 @@ struct CloudDrivePage {
         .height(42)
         .backgroundColor(AppTheme.inputBg(this.isDark))
         .borderRadius(12)
+        .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+        .placeholderColor(AppTheme.textMuted(this.isDark))
+        .placeholderFont({ size: Type.sub, weight: Weight.normal })
         .fontSize(Type.sub)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .onChange((v: string) => {
@@ -550,6 +575,9 @@ struct CloudDrivePage {
         .type(InputType.Password)
         .backgroundColor(AppTheme.inputBg(this.isDark))
         .borderRadius(12)
+        .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+        .placeholderColor(AppTheme.textMuted(this.isDark))
+        .placeholderFont({ size: Type.sub, weight: Weight.normal })
         .fontSize(Type.sub)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .onChange((v: string) => {
@@ -561,7 +589,7 @@ struct CloudDrivePage {
         .width('100%')
         .height(42)
         .enabled(this.davUrl.trim().length > 0)
-        .backgroundColor($r('app.color.brand_primary'))
+        .backgroundColor(AppTheme.buttonBg(this.isDark))
         .fontColor(Color.White)
         .borderRadius(12)
         .onClick(() => {
@@ -576,7 +604,7 @@ struct CloudDrivePage {
         })
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 18, bottom: 24 })
+    .padding({ left: 24, right: 24, top: 18, bottom: Math.max(24, this.navBarH + 12) })
   }
 
   @Builder
@@ -591,6 +619,9 @@ struct CloudDrivePage {
         .height(42)
         .backgroundColor(AppTheme.inputBg(this.isDark))
         .borderRadius(12)
+        .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+        .placeholderColor(AppTheme.textMuted(this.isDark))
+        .placeholderFont({ size: Type.sub, weight: Weight.normal })
         .fontSize(Type.body)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .onChange((v: string) => {
@@ -602,7 +633,7 @@ struct CloudDrivePage {
         .width('100%')
         .height(42)
         .enabled(!this.submitting && this.folderNameInput.trim().length > 0)
-        .backgroundColor($r('app.color.brand_primary'))
+        .backgroundColor(AppTheme.buttonBg(this.isDark))
         .fontColor(Color.White)
         .borderRadius(12)
         .onClick(() => {
@@ -610,7 +641,7 @@ struct CloudDrivePage {
         })
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 18, bottom: 24 })
+    .padding({ left: 24, right: 24, top: 18, bottom: Math.max(24, this.navBarH + 12) })
   }
 
   @Builder
@@ -625,6 +656,9 @@ struct CloudDrivePage {
         .height(42)
         .backgroundColor(AppTheme.inputBg(this.isDark))
         .borderRadius(12)
+        .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+        .placeholderColor(AppTheme.textMuted(this.isDark))
+        .placeholderFont({ size: Type.sub, weight: Weight.normal })
         .fontSize(Type.body)
         .fontColor(AppTheme.textPrimary(this.isDark))
         .onChange((v: string) => {
@@ -636,7 +670,7 @@ struct CloudDrivePage {
         .width('100%')
         .height(42)
         .enabled(!this.submitting && this.renameInput.trim().length > 0)
-        .backgroundColor($r('app.color.brand_primary'))
+        .backgroundColor(AppTheme.buttonBg(this.isDark))
         .fontColor(Color.White)
         .borderRadius(12)
         .onClick(() => {
@@ -644,7 +678,7 @@ struct CloudDrivePage {
         })
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 18, bottom: 24 })
+    .padding({ left: 24, right: 24, top: 18, bottom: Math.max(24, this.navBarH + 12) })
   }
 
   // ---------- 逻辑 ----------
@@ -819,21 +853,4 @@ struct CloudDrivePage {
     });
   }
 
-  private fileIcon(name: string): Resource {
-    const dot = name.lastIndexOf('.');
-    const ext = dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';
-    if ('jpg|jpeg|png|gif|webp|bmp|svg|heic'.indexOf(ext) >= 0) {
-      return $r('sys.symbol.camera');
-    }
-    if ('mp4|mkv|avi|mov|flv|wmv|webm|m3u8|ts'.indexOf(ext) >= 0) {
-      return $r('sys.symbol.play_circle');
-    }
-    if ('mp3|flac|wav|aac|ogg|m4a|opus'.indexOf(ext) >= 0) {
-      return $r('sys.symbol.waveform');
-    }
-    if ('zip|rar|7z|tar|gz|bz2|xz'.indexOf(ext) >= 0) {
-      return $r('sys.symbol.archivebox');
-    }
-    return $r('sys.symbol.doc_text');
-  }
 }

@@ -6,62 +6,74 @@
 import { promptAction, router } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { bundleManager } from '@kit.AbilityKit';
-import { AppTheme } from '../common/SystemBar';
+import { AppTheme, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
+import { GlassBackground } from '../common/GlassBackground';
+import { LineIcon } from '../common/LineIcon';
 
 @Entry
 @Component
 struct AboutPage {
   @StorageProp('isDarkMode') isDark: boolean = false;
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
+  @StorageProp('sys_nav_bar_height') navBarH: number = 20;
 
   build() {
-    Column() {
-      this.header()
-      Scroll() {
-        Column({ space: 14 }) {
-          Column({ space: 8 }) {
-            Image($r('app.media.app_icon'))
-              .width(72)
-              .height(72)
-              .borderRadius(18)
-              .shadow({ radius: 16, color: AppTheme.cardShadow(this.isDark), offsetY: 4 })
-            Text('云析 YunX · 鸿蒙版')
-              .fontSize(Type.title)
-              .fontWeight(Weight.strong)
-              .fontColor(AppTheme.textPrimary(this.isDark))
-              .margin({ top: 4 })
-            Text(`v${this.appVersion()} · 移植自 Android 版`)
-              .fontSize(Type.cap)
-              .fontWeight(Weight.medium)
-              .fontColor($r('app.color.brand_primary'))
-              .padding({ left: 12, right: 12, top: 4, bottom: 4 })
-              .backgroundColor(AppTheme.brandTint(this.isDark))
-              .borderRadius(12)
-          }
-          .width('100%')
-          .padding({ top: 24, bottom: 16 })
+    Stack() {
+      GlassBackground()
+      Column() {
+        this.header()
+        Scroll() {
+          Column({ space: 14 }) {
+            Column({ space: 8 }) {
+              Image($r('app.media.app_icon'))
+                .width(72)
+                .height(72)
+                .borderRadius(18)
+                .shadow({ radius: 16, color: AppTheme.glassShadow(this.isDark), offsetY: 4 })
+              Text('云析 YunX · 鸿蒙版')
+                .fontSize(Type.title)
+                .fontWeight(Weight.strong)
+                .fontColor(AppTheme.textPrimary(this.isDark))
+                .margin({ top: 4 })
+              Text(`v${this.appVersion()} · 移植自 Android 版`)
+                .fontSize(Type.cap)
+                .fontWeight(Weight.medium)
+                .fontColor(AppTheme.brand(this.isDark))
+                .padding({ left: 12, right: 12, top: 4, bottom: 4 })
+                .backgroundColor(AppTheme.brandTint(this.isDark))
+                .borderRadius(12)
+            }
+            .width('100%')
+            .padding({ top: 26, bottom: 24 })
+            .backgroundColor(AppTheme.glassBg(this.isDark))
+            .borderRadius(18)
+            .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+            .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
 
-          Column() {
-            this.infoRow('原项目', 'github.com/CYQawa/YunX', true)
-            Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
-            this.infoRow('鸿蒙仓库', 'github.com/Hanzinn/YunX-HarmonyOS', true)
-            Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
-            this.infoRow('开源协议', 'AGPL-3.0', false)
+            Column() {
+              this.infoRow('原项目', 'github.com/CYQawa/YunX', true)
+              Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
+              this.infoRow('鸿蒙仓库', 'github.com/Hanzinn/YunX-HarmonyOS', true)
+              Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
+              this.infoRow('开源协议', 'AGPL-3.0', false)
+            }
+            .width('100%')
+            .backgroundColor(AppTheme.glassBg(this.isDark))
+            .borderRadius(18)
+            .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+            .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
+            .clip(true)
           }
           .width('100%')
-          .backgroundColor(AppTheme.cardBg(this.isDark))
-          .borderRadius(16)
-          .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
-          .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
-          .clip(true)
+          .padding({ left: 24, right: 24, top: 12, bottom: Math.max(32, this.navBarH + 12) })
         }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
       }
-      .layoutWeight(1)
-      .scrollBar(BarState.Off)
-      .align(Alignment.Top)
+      .width('100%')
+      .height('100%')
     }
     .width('100%')
     .height('100%')
@@ -75,14 +87,14 @@ struct AboutPage {
       Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
       Row({ space: 10 }) {
         Button() {
-          SymbolGlyph($r('sys.symbol.chevron_left'))
-            .fontSize(Type.head)
-            .fontColor([AppTheme.textPrimary(this.isDark)])
+          LineIcon({ name: 'back', iconSize: 18, tone: 'muted' })
         }
         .width(34)
         .height(34)
-        .backgroundColor(AppTheme.chipBg(this.isDark))
-        .borderRadius(10)
+        .padding(0)
+        .backgroundColor(AppTheme.glassBg(this.isDark))
+        .borderRadius(12)
+        .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
         .onClick(() => {
           router.back();
         })
@@ -92,8 +104,8 @@ struct AboutPage {
           .fontColor(AppTheme.textPrimary(this.isDark))
       }
       .width('100%')
-      .height(48)
-      .padding({ left: 16, right: 16 })
+      .height(HEADER_CONTENT_HEIGHT)
+      .padding({ left: 24, right: 24 })
     }
     .width('100%')
   }
@@ -107,13 +119,12 @@ struct AboutPage {
         .width(68)
       Text(value)
         .fontSize(Type.sub)
-        .fontColor(copyable ? $r('app.color.brand_primary') : AppTheme.textPrimary(this.isDark))
+        .fontColor(copyable ? AppTheme.brand(this.isDark) : AppTheme.textPrimary(this.isDark))
         .layoutWeight(1)
-        .maxLines(2)
+        .maxLines(3)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
       if (copyable) {
-        SymbolGlyph($r('sys.symbol.doc_text'))
-          .fontSize(Type.sub)
-          .fontColor([AppTheme.textSecondary(this.isDark)])
+        LineIcon({ name: 'copy', iconSize: 15, tone: 'muted' })
       }
     }
     .width('100%')

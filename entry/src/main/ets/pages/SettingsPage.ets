@@ -16,15 +16,18 @@
 import { promptAction, router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { SettingsStore } from '../common/SettingsStore';
-import { AppTheme, applyThemeMode } from '../common/SystemBar';
+import { AppTheme, applyThemeMode, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 import { HttpClient } from '../network/HttpClient';
 import { Type, Weight } from '../common/Type';
+import { GlassBackground } from '../common/GlassBackground';
+import { LineIcon } from '../common/LineIcon';
 
 @Entry
 @Component
 struct SettingsPage {
   @StorageProp('isDarkMode') isDark: boolean = false;
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
+  @StorageProp('sys_nav_bar_height') navBarH: number = 20;
   @State concurrency: number = 8;
   @State chunkKb: number = 512;
   @State saveDir: string = '';
@@ -47,20 +50,25 @@ struct SettingsPage {
   }
 
   build() {
-    Column() {
-      this.header()
-      Scroll() {
-        Column({ space: 14 }) {
-          this.appearanceSection()
-          this.downloadSection()
-          this.generalSection()
+    Stack() {
+      GlassBackground()
+      Column() {
+        this.header()
+        Scroll() {
+          Column({ space: 14 }) {
+            this.appearanceSection()
+            this.downloadSection()
+            this.generalSection()
+          }
+          .width('100%')
+          .padding({ left: 24, right: 24, top: 12, bottom: Math.max(32, this.navBarH + 12) })
         }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
       }
-      .layoutWeight(1)
-      .scrollBar(BarState.Off)
-      .align(Alignment.Top)
+      .width('100%')
+      .height('100%')
     }
     .width('100%')
     .height('100%')
@@ -74,14 +82,14 @@ struct SettingsPage {
       Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
       Row({ space: 10 }) {
         Button() {
-          SymbolGlyph($r('sys.symbol.chevron_left'))
-            .fontSize(Type.head)
-            .fontColor([AppTheme.textPrimary(this.isDark)])
+          LineIcon({ name: 'back', iconSize: 18, tone: 'muted' })
         }
         .width(34)
         .height(34)
-        .backgroundColor(AppTheme.chipBg(this.isDark))
-        .borderRadius(10)
+        .padding(0)
+        .backgroundColor(AppTheme.glassBg(this.isDark))
+        .borderRadius(12)
+        .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
         .onClick(() => {
           router.back();
         })
@@ -91,8 +99,8 @@ struct SettingsPage {
           .fontColor(AppTheme.textPrimary(this.isDark))
       }
       .width('100%')
-      .height(48)
-      .padding({ left: 16, right: 16 })
+      .height(HEADER_CONTENT_HEIGHT)
+      .padding({ left: 24, right: 24 })
     }
     .width('100%')
   }
@@ -108,36 +116,40 @@ struct SettingsPage {
       .width('100%')
       .padding({ left: 4, bottom: 8 })
 
-    Row({ space: 8 }) {
+    Column({ space: 10 }) {
       Text('主题')
         .fontSize(Type.body)
         .fontColor(AppTheme.textPrimary(this.isDark))
-        .layoutWeight(1)
-      ForEach(['light', 'dark', 'system'], (mode: string) => {
-        Text(this.themeLabel(mode))
-          .fontSize(Type.sub)
-          .fontWeight(this.themeMode === mode ? Weight.medium : Weight.normal)
-          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-          .backgroundColor(this.themeMode === mode ? $r('app.color.brand_primary') : AppTheme.chipBg(this.isDark))
-          .fontColor(this.themeMode === mode ? Color.White : AppTheme.textPrimary(this.isDark))
-          .borderRadius(14)
-          .onClick(() => {
-            this.themeMode = mode;
-            const s = SettingsStore.get();
-            s.themeMode = mode;
-            s.save();
-            const ctx = getContext(this) as common.UIAbilityContext;
-            applyThemeMode(ctx, mode);
-            promptAction.showToast({ message: `已切换为${this.themeLabel(mode)}主题` });
-          })
-      }, (mode: string) => mode)
+        .width('100%')
+      Flex({ wrap: FlexWrap.Wrap }) {
+        ForEach(['light', 'dark', 'system'], (mode: string) => {
+          Text(this.themeLabel(mode))
+            .fontSize(Type.sub)
+            .fontWeight(this.themeMode === mode ? Weight.medium : Weight.normal)
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .margin({ right: 6, bottom: 4 })
+            .backgroundColor(this.themeMode === mode ? AppTheme.buttonBg(this.isDark) : AppTheme.chipBg(this.isDark))
+            .fontColor(this.themeMode === mode ? Color.White : AppTheme.textPrimary(this.isDark))
+            .borderRadius(14)
+            .onClick(() => {
+              this.themeMode = mode;
+              const s = SettingsStore.get();
+              s.themeMode = mode;
+              s.save();
+              const ctx = getContext(this) as common.UIAbilityContext;
+              applyThemeMode(ctx, mode);
+              promptAction.showToast({ message: `已切换为${this.themeLabel(mode)}主题` });
+            })
+        }, (mode: string) => mode)
+      }
+      .width('100%')
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-    .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(16)
-    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
-    .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
+    .backgroundColor(AppTheme.glassBg(this.isDark))
+    .borderRadius(18)
+    .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+    .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
   }
 
   private themeLabel(mode: string): string {
@@ -172,11 +184,14 @@ struct SettingsPage {
           Text(`${this.concurrency}`)
             .fontSize(Type.body)
             .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.brand_primary'))
+            .fontColor(AppTheme.brand(this.isDark))
         }
         .width('100%')
         Slider({ value: this.concurrency, min: 1, max: 32, step: 1, style: SliderStyle.OutSet })
           .width('100%')
+          .selectedColor(AppTheme.brand(this.isDark))
+          .trackColor(AppTheme.divider(this.isDark))
+          .blockColor(AppTheme.brand(this.isDark))
           .onChange((value: number) => {
             this.concurrency = Math.round(value);
             const s = SettingsStore.get();
@@ -194,17 +209,18 @@ struct SettingsPage {
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
 
       // 分片大小
-      Row({ space: 8 }) {
+      Column({ space: 10 }) {
         Text('分片大小')
           .fontSize(Type.body)
           .fontColor(AppTheme.textPrimary(this.isDark))
-          .layoutWeight(1)
-        Row({ space: 6 }) {
+          .width('100%')
+        Flex({ wrap: FlexWrap.Wrap }) {
           ForEach([256, 512, 1024, 2048], (kb: number) => {
             Text(kb >= 1024 ? `${kb / 1024}MB` : `${kb}KB`)
               .fontSize(Type.sub)
               .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-              .backgroundColor(this.chunkKb === kb ? $r('app.color.brand_primary') : AppTheme.chipBg(this.isDark))
+              .margin({ right: 6, bottom: 4 })
+              .backgroundColor(this.chunkKb === kb ? AppTheme.buttonBg(this.isDark) : AppTheme.chipBg(this.isDark))
               .fontColor(this.chunkKb === kb ? Color.White : AppTheme.textPrimary(this.isDark))
               .borderRadius(14)
               .onClick(() => {
@@ -215,6 +231,7 @@ struct SettingsPage {
               })
           }, (kb: number) => `${kb}`)
         }
+        .width('100%')
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -232,8 +249,8 @@ struct SettingsPage {
             .fontSize(Type.cap)
             .height(26)
             .padding({ left: 12, right: 12 })
-            .backgroundColor(AppTheme.brandTint(this.isDark))
-            .fontColor($r('app.color.brand_primary'))
+            .backgroundColor(AppTheme.chipBg(this.isDark))
+            .fontColor(AppTheme.brand(this.isDark))
             .borderRadius(13)
             .onClick(() => {
               this.pickDownloadDir();
@@ -242,7 +259,7 @@ struct SettingsPage {
         .width('100%')
 
         Text(this.shortDir())
-          .fontSize(Type.cap)
+          .fontSize(Type.sub)
           .fontColor(AppTheme.textSecondary(this.isDark))
           .width('100%')
           .maxLines(1)
@@ -252,10 +269,10 @@ struct SettingsPage {
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     }
     .width('100%')
-    .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(16)
-    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
-    .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
+    .backgroundColor(AppTheme.glassBg(this.isDark))
+    .borderRadius(18)
+    .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+    .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
     .clip(true)
   }
 
@@ -284,6 +301,8 @@ struct SettingsPage {
         .layoutWeight(1)
 
         Toggle({ type: ToggleType.Switch, isOn: this.clipboardDetect })
+          .selectedColor(AppTheme.brand(this.isDark))
+          .switchPointColor(Color.White)
           .onChange((isOn: boolean) => {
             this.clipboardDetect = isOn;
             const s = SettingsStore.get();
@@ -306,8 +325,8 @@ struct SettingsPage {
             .fontSize(Type.cap)
             .height(28)
             .padding({ left: 12, right: 12 })
-            .backgroundColor(AppTheme.brandTint(this.isDark))
-            .fontColor($r('app.color.brand_primary'))
+            .backgroundColor(AppTheme.chipBg(this.isDark))
+            .fontColor(AppTheme.brand(this.isDark))
             .borderRadius(14)
             .onClick(() => {
               const host = this.proxyHost.trim();
@@ -332,9 +351,11 @@ struct SettingsPage {
             .layoutWeight(1)
             .backgroundColor(AppTheme.inputBg(this.isDark))
             .borderRadius(10)
+            .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
             .fontSize(Type.sub)
             .fontColor(AppTheme.textPrimary(this.isDark))
             .placeholderColor(AppTheme.textSecondary(this.isDark))
+            .placeholderFont({ size: Type.sub, weight: Weight.normal })
             .onChange((v: string) => {
               this.proxyHost = v;
             })
@@ -345,9 +366,11 @@ struct SettingsPage {
             .type(InputType.Number)
             .backgroundColor(AppTheme.inputBg(this.isDark))
             .borderRadius(10)
+            .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
             .fontSize(Type.sub)
             .fontColor(AppTheme.textPrimary(this.isDark))
             .placeholderColor(AppTheme.textSecondary(this.isDark))
+            .placeholderFont({ size: Type.sub, weight: Weight.normal })
             .onChange((v: string) => {
               this.proxyPortText = v;
             })
@@ -365,13 +388,14 @@ struct SettingsPage {
           .fontSize(Type.body)
           .fontColor(AppTheme.textPrimary(this.isDark))
           .width('100%')
-        Row({ space: 6 }) {
+        Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(['', 'https://ghfast.top/', 'https://gh-proxy.com/'], (mirror: string) => {
             Text(mirror.length === 0 ? '直连' : (mirror.indexOf('ghfast') >= 0 ? 'ghfast' : 'gh-proxy'))
               .fontSize(Type.cap)
               .fontWeight(this.githubMirror === mirror ? Weight.medium : Weight.normal)
               .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-              .backgroundColor(this.githubMirror === mirror ? $r('app.color.brand_primary') : AppTheme.chipBg(this.isDark))
+              .margin({ right: 6, bottom: 4 })
+              .backgroundColor(this.githubMirror === mirror ? AppTheme.buttonBg(this.isDark) : AppTheme.chipBg(this.isDark))
               .fontColor(this.githubMirror === mirror ? Color.White : AppTheme.textPrimary(this.isDark))
               .borderRadius(14)
               .onClick(() => {
@@ -389,10 +413,10 @@ struct SettingsPage {
       .padding({ left: 16, right: 16, top: 12, bottom: 14 })
     }
     .width('100%')
-    .backgroundColor(AppTheme.cardBg(this.isDark))
-    .borderRadius(16)
-    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
-    .shadow({ radius: 12, color: AppTheme.cardShadow(this.isDark), offsetY: 2 })
+    .backgroundColor(AppTheme.glassBg(this.isDark))
+    .borderRadius(18)
+    .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+    .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
     .clip(true)
   }
 

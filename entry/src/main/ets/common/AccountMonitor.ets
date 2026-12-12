@@ -121,8 +121,16 @@ export class AccountMonitor {
     }
     try {
       const ok: boolean = await api.checkLogin(cookie);
-      this.states.set(platform, ok ? 'valid' : 'invalid');
-      if (!ok) {
+      if (ok) {
+        this.states.set(platform, 'valid');
+      } else if (platform === SharePlatform.XUNLEI) {
+        // 迅雷 access_token 会被网页端自动刷新：本地保存的快照过期时接口回 401，
+        // 但网页仍是登录状态（打开登录页会自动抓到新 token）。这里单列为待验证，
+        // 不当作真的失效，也不计入「N 个账号已失效」提示。
+        this.states.set(platform, 'unknown');
+        Log.warn('迅雷登录态暂时无法确认：本地 token 可能已被网页刷新，打开登录页可自动更新');
+      } else {
+        this.states.set(platform, 'invalid');
         Log.warn(`${platformDisplayName(platform)} 登录态已失效`);
       }
     } catch (_e) {

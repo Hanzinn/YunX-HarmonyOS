@@ -17,6 +17,7 @@ import { ResolveView } from '../view/ResolveView';
 import { ProfileView } from '../view/ProfileView';
 import { AppTheme, TAB_BAR_HEIGHT, TAB_BAR_RADIUS, tabBarMarginBottom, setTabBarVisible } from '../common/SystemBar';
 import { NavTabItem } from '../view/NavTabItem';
+import { GlassBackground } from '../common/GlassBackground';
 
 @Entry
 @Component
@@ -52,6 +53,7 @@ struct Index {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
+      GlassBackground()
       Tabs({ barPosition: BarPosition.End, index: this.activeTab }) {
         TabContent() {
           ResolveView()
@@ -151,7 +153,7 @@ struct Index {
             radius: 130,
             colors: this.isDark
               ? [['#998FDFFF', 0.0], ['#5C8FDFFF', 0.30], ['#1F8FDFFF', 0.62], ['#008FDFFF', 1.0]]
-              : [['#993564E8', 0.0], ['#523564E8', 0.30], ['#173564E8', 0.62], ['#003564E8', 1.0]]
+              : [['#9958A2CD', 0.0], ['#5258A2CD', 0.30], ['#1758A2CD', 0.62], ['#0058A2CD', 1.0]]
           })
           .position({ x: this.glowCx() - 130, y: this.glowCy() - 130 })
           .opacity(this.barLightOn ? 1 : 0)
@@ -167,7 +169,7 @@ struct Index {
             radius: 48,
             colors: this.isDark
               ? [['#E6FFFFFF', 0.0], ['#8AFFFFFF', 0.34], ['#26FFFFFF', 0.7], ['#00FFFFFF', 1.0]]
-              : [['#E6EAF3FF', 0.0], ['#8AC9DCFF', 0.34], ['#29A9C6FF', 0.7], ['#00A9C6FF', 1.0]]
+              : [['#E6F3FBFF', 0.0], ['#8AC8E9FA', 0.34], ['#29A8D6ED', 0.7], ['#00A8D6ED', 1.0]]
           })
           .position({ x: this.glowCx() - 48, y: this.glowCy() - 48 })
           .opacity(this.barLightOn ? 1 : 0)
@@ -182,17 +184,17 @@ struct Index {
       .hitTestBehavior(HitTestMode.None)
 
       Row() {
-        NavTabItem({ title: '解析', icon: $r('sys.symbol.magnifyingglass'), selected: this.activeTab === 0, onSelect: () => { this.selectTab(0); } })
-        NavTabItem({ title: '下载', icon: $r('sys.symbol.arrow_down_circle'), selected: this.activeTab === 1, onSelect: () => { this.selectTab(1); } })
-        NavTabItem({ title: '我的', icon: $r('sys.symbol.person'), selected: this.activeTab === 2, onSelect: () => { this.selectTab(2); } })
+        NavTabItem({ title: '解析', icon: 'link', selected: this.activeTab === 0, onSelect: () => { this.selectTab(0); } })
+        NavTabItem({ title: '下载', icon: 'download', selected: this.activeTab === 1, onSelect: () => { this.selectTab(1); } })
+        NavTabItem({ title: '我的', icon: 'person', selected: this.activeTab === 2, onSelect: () => { this.selectTab(2); } })
       }
       .width('100%')
       .height('100%')
-      .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+      .padding({ left: 0, right: 0, top: 4, bottom: 4 })
       .alignItems(VerticalAlign.Center)
     }
     // 只有 3 个 Tab，条宽收窄，不再拉满屏
-    .width('76%')
+    .width('70%')
     .height(TAB_BAR_HEIGHT)
     .margin({ bottom: tabBarMarginBottom(this.navBarHeight) })
     // 纯模糊玻璃：color 透明、grayscale 置 0，保留背景真实色彩（对齐参考项目）
@@ -258,17 +260,15 @@ struct Index {
     return Math.min(Math.max(this.barLightY, 8), TAB_BAR_HEIGHT - 8);
   }
 
-  /** 底栏内 x 坐标 → Tab 下标（3 个 Tab 等分，左右各留 6vp 内边距） */
+  /** 底栏内 x 坐标 → Tab 下标（3 个 Tab 等分，无左右内距） */
   private barIndexAt(x: number): number {
-    const inner: number = this.barWidth - 12;
-    if (inner <= 0) {
+    if (this.barWidth <= 0) {
       return -1;
     }
-    const rel: number = x - 6;
-    if (rel <= 0) {
+    if (x <= 0) {
       return 0;
     }
-    let idx: number = Math.floor(rel / (inner / 3));
+    let idx: number = Math.floor(x / (this.barWidth / 3));
     if (idx < 0) {
       idx = 0;
     }

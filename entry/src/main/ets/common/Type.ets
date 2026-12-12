@@ -4,7 +4,7 @@
  *
  * 全 App 只用这 6 级字号，避免"有的太大有的太小、没有层次"：
  *
- *   display 24  页面主标题（解析 / 下载 / 我的）
+ *   display 22  页面主标题（解析 / 下载 / 我的）
  *   title   20  二级页标题（设置 / 关于 / 账号管理）
  *   head    16  卡片主标题、平台名、文件名（比正文大一档，形成层次）
  *   body    15  列表项主文字、按钮文字
@@ -16,12 +16,12 @@
  */
 
 export class Type {
-  static readonly display: number = 24;
+  static readonly display: number = 22;
   static readonly title: number = 20;
-  static readonly head: number = 17;
-  static readonly body: number = 16;
-  static readonly sub: number = 14;
-  static readonly cap: number = 12;
+  static readonly head: number = 16;
+  static readonly body: number = 15;
+  static readonly sub: number = 13;
+  static readonly cap: number = 11;
 }
 
 /** 常用字重：标题用 Bold，正文用 Normal，强调用 Medium */

@@ -18,6 +18,8 @@ import { pasteboard, deviceInfo } from '@kit.BasicServicesKit';
 import { DebugLog } from '../common/DebugLog';
 import { AppTheme, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
+import { GlassBackground } from '../common/GlassBackground';
+import { LineIcon } from '../common/LineIcon';
 import { Log } from '../common/Log';
 
 @Entry
@@ -25,6 +27,7 @@ import { Log } from '../common/Log';
 struct DebugLogPage {
   @StorageProp('isDarkMode') isDark: boolean = false;
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
+  @StorageProp('sys_nav_bar_height') navBarH: number = 20;
   @State lines: string[] = [];
   @State exporting: boolean = false;
   private timer: number = -1;
@@ -45,39 +48,55 @@ struct DebugLogPage {
   }
 
   build() {
-    Column() {
-      this.header()
-      if (this.lines.length === 0) {
-        Column({ space: 10 }) {
-          Text('还没有日志')
-            .fontSize(Type.body)
-            .fontColor(AppTheme.textPrimary(this.isDark))
-          Text('去解析页点一次下载，再回来这里看请求过程')
-            .fontSize(Type.sub)
-            .fontColor(AppTheme.textSecondary(this.isDark))
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else {
-        List({ space: 0, scroller: this.scroller }) {
-          ForEach(this.lines, (line: string, index: number) => {
-            ListItem() {
-              Text(line)
-                .fontSize(Type.cap)
-                .fontFamily('monospace')
-                .fontColor(this.lineColor(line))
-                .width('100%')
-                .padding({ left: 12, right: 12, top: 2, bottom: 2 })
+    Stack() {
+      GlassBackground()
+      Column() {
+        this.header()
+        Column() {
+          if (this.lines.length === 0) {
+            Column({ space: 10 }) {
+              Text('还没有日志')
+                .fontSize(Type.body)
+                .fontColor(AppTheme.textPrimary(this.isDark))
+              Text('去解析页点一次下载，再回来这里看请求过程')
+                .fontSize(Type.sub)
+                .fontColor(AppTheme.textSecondary(this.isDark))
             }
-          }, (line: string, index: number) => `${index}_${line.length}`)
+            .width('100%')
+            .layoutWeight(1)
+            .justifyContent(FlexAlign.Center)
+          } else {
+            List({ space: 0, scroller: this.scroller }) {
+              ForEach(this.lines, (line: string, index: number) => {
+                ListItem() {
+                  Text(line)
+                    .fontSize(Type.sub)
+                    .fontFamily('monospace')
+                    .fontColor(this.lineColor(line))
+                    .width('100%')
+                    .padding({ left: 12, right: 12, top: 2, bottom: 2 })
+                }
+              }, (line: string, index: number) => `${index}_${line.length}`)
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .scrollBar(BarState.Auto)
+            .padding({ top: 10, bottom: 10 })
+            .margin({ top: 10, bottom: 12 })
+            .backgroundColor(AppTheme.glassBg(this.isDark))
+            .borderRadius(18)
+            .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+            .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
+            .clip(true)
+          }
+          this.footer()
         }
         .width('100%')
         .layoutWeight(1)
-        .scrollBar(BarState.Auto)
-        .backgroundColor(this.isDark ? '#0F1319' : '#F7F9FC')
+        .padding({ left: 24, right: 24, bottom: Math.max(20, this.navBarH + 12) })
       }
-      this.footer()
+      .width('100%')
+      .height('100%')
     }
     .width('100%')
     .height('100%')
@@ -91,14 +110,14 @@ struct DebugLogPage {
       Blank().height(this.statusBarH).hitTestBehavior(HitTestMode.None)
       Row({ space: 10 }) {
         Button() {
-          SymbolGlyph($r('sys.symbol.chevron_left'))
-            .fontSize(Type.head)
-            .fontColor([AppTheme.textPrimary(this.isDark)])
+          LineIcon({ name: 'back', iconSize: 18, tone: 'muted' })
         }
         .width(34)
         .height(34)
-        .backgroundColor(AppTheme.chipBg(this.isDark))
-        .borderRadius(10)
+        .padding(0)
+        .backgroundColor(AppTheme.glassBg(this.isDark))
+        .borderRadius(12)
+        .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
         .onClick(() => {
           router.back();
         })
@@ -127,47 +146,64 @@ struct DebugLogPage {
           })
       }
       .width('100%')
-      .height(52)
-      .padding({ left: 16, right: 16 })
+      .height(HEADER_CONTENT_HEIGHT)
+      .padding({ left: 24, right: 24 })
     }
     .width('100%')
   }
 
   @Builder
   footer() {
-    Row({ space: 8 }) {
-      Text('导出位置自选（默认下载/Documents）')
+    Column({ space: 10 }) {
+      Text('导出位置自选（默认下载 / Documents）')
         .fontSize(Type.cap)
-        .fontColor(AppTheme.textSecondary(this.isDark))
+        .fontColor(AppTheme.textMuted(this.isDark))
+        .width('100%')
+      Row({ space: 8 }) {
+        Button() {
+          Row({ space: 6 }) {
+            LineIcon({ name: 'copy', iconSize: 16, tone: 'muted' })
+            Text('复制').fontSize(Type.sub).fontColor(AppTheme.textPrimary(this.isDark))
+          }
+          .justifyContent(FlexAlign.Center)
+        }
         .layoutWeight(1)
-        .maxLines(2)
-      Button('复制')
-        .fontSize(Type.sub)
         .height(38)
-        .padding({ left: 16, right: 16 })
+        .padding({ left: 8, right: 8 })
         .backgroundColor(AppTheme.chipBg(this.isDark))
-        .fontColor(AppTheme.textPrimary(this.isDark))
         .borderRadius(12)
-        .onClick(() => {
-          this.copyAll();
-        })
-      Button(this.exporting ? '导出中…' : '导出')
-        .fontSize(Type.body)
-        .fontWeight(Weight.medium)
+        .onClick(() => { this.copyAll(); })
+        Button() {
+          Row({ space: 6 }) {
+            if (this.exporting) {
+              LoadingProgress().width(16).height(16).color(Color.White)
+            } else {
+              LineIcon({ name: 'download', iconSize: 16, tone: 'white' })
+            }
+            Text(this.exporting ? '导出中…' : '导出')
+              .fontSize(Type.sub)
+              .fontWeight(Weight.medium)
+              .fontColor(Color.White)
+              .maxLines(1)
+          }
+          .justifyContent(FlexAlign.Center)
+        }
+        .layoutWeight(1)
         .height(38)
-        .padding({ left: 18, right: 18 })
+        .padding({ left: 8, right: 8 })
         .enabled(!this.exporting)
-        .backgroundColor($r('app.color.brand_primary'))
-        .fontColor(Color.White)
+        .backgroundColor(AppTheme.buttonBg(this.isDark))
         .borderRadius(12)
-        .onClick(() => {
-          this.exportLog();
-        })
+        .onClick(() => { this.exportLog(); })
+      }
+      .width('100%')
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 10, bottom: 20 })
-    .backgroundColor(AppTheme.cardBg(this.isDark))
-    .border({ width: { top: 1 }, color: AppTheme.divider(this.isDark) })
+    .padding(14)
+    .backgroundColor(AppTheme.glassBg(this.isDark))
+    .borderRadius(18)
+    .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+    .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
   }
 
   /** 复制全部日志到剪贴板：短日志直接粘贴给开发者，不用先导出文件 */

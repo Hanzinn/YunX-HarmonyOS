@@ -1,0 +1,133 @@
+{
+  "status": "passed",
+  "checks": [
+    "总览完整渲染 6 套方案",
+    "平台图标全部内嵌且可正常解码",
+    "桌面总览无水平溢出",
+    "六套手机容器无水平溢出",
+    "六套方案的解析、下载、我的共 18 个页面均正确切换且无水平溢出",
+    "解析过程中修改链接可取消旧结果，避免过期弹窗",
+    "六套方案均通过解析加载/结果/加入下载/暂停继续/筛选/删除确认取消/账号切换/历史直达/清空交互",
+    "cloud 独立文件无需服务器即可打开",
+    "mint 独立文件无需服务器即可打开",
+    "glass 独立文件无需服务器即可打开",
+    "cream 独立文件无需服务器即可打开",
+    "lilac 独立文件无需服务器即可打开",
+    "slate 独立文件无需服务器即可打开",
+    "390px 手机窗口无页面水平溢出",
+    "390px 手机窗口原型内容无水平溢出",
+    "浏览器运行无 JavaScript 异常"
+  ],
+  "pages": [
+    {
+      "theme": "cloud",
+      "page": "parse",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "mint",
+      "page": "parse",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "glass",
+      "page": "parse",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "cream",
+      "page": "parse",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "lilac",
+      "page": "parse",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "slate",
+      "page": "parse",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "cloud",
+      "page": "downloads",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "mint",
+      "page": "downloads",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "glass",
+      "page": "downloads",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "cream",
+      "page": "downloads",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "lilac",
+      "page": "downloads",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "slate",
+      "page": "downloads",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "cloud",
+      "page": "profile",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "mint",
+      "page": "profile",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "glass",
+      "page": "profile",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "cream",
+      "page": "profile",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "lilac",
+      "page": "profile",
+      "ok": true,
+      "overflow": false
+    },
+    {
+      "theme": "slate",
+      "page": "profile",
+      "ok": true,
+      "overflow": false
+    }
+  ],
+  "browser": "Microsoft Edge headless",
+  "javascriptErrors": []
+}
