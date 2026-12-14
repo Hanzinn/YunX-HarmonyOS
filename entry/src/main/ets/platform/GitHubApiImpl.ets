@@ -155,7 +155,11 @@ export class GitHubApi implements NetdiskApi {
         }
       }
 
-      return await this.fetchRepoRoot(owner, repo, branch, subDir, cookie);
+      const detail = await this.fetchRepoRoot(owner, repo, branch, subDir, cookie);
+      if (detail.shareId.length === 0) {
+        detail.shareId = shareId;
+      }
+      return detail;
     }
 
     // 5) 用户 / 组织主页
@@ -177,7 +181,11 @@ export class GitHubApi implements NetdiskApi {
     throw new Error('无法识别该 GitHub 链接');
   }
 
-  async listDir(shareId: string, dirId: string, pwd: string, cookie: string): Promise<ShareFile[]> {
+  async listDir(shareId: string, _pwdId: string, dirId: string, cookie: string): Promise<ShareFile[]> {
+    if (dirId.length === 0) {
+      const root = await this.resolveShare(shareId, '', cookie);
+      return root.files;
+    }
     if (dirId.startsWith('__releases__:')) {
       const parts = dirId.substring('__releases__:'.length).split('/');
       if (parts.length >= 2) {
@@ -209,7 +217,7 @@ export class GitHubApi implements NetdiskApi {
     return [];
   }
 
-  async getDownloadUrl(shareId: string, fid: string, pwd: string, cookie: string): Promise<DownloadEntry> {
+  async getDownloadUrl(shareId: string, _pwdId: string, fid: string, cookie: string): Promise<DownloadEntry> {
     const entry = new DownloadEntry();
     const cachedUrl = GitHubApi.urlCache.get(fid);
     const rawUrl = cachedUrl !== undefined ? cachedUrl : fid;
@@ -298,6 +306,7 @@ export class GitHubApi implements NetdiskApi {
 
     const d = new ShareDetail();
     d.platform = SharePlatform.GITHUB;
+    d.shareId = `https://github.com/${owner}/${repo}`;
     d.title = title;
     d.files = result;
     return d;

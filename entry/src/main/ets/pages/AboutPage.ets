@@ -5,7 +5,7 @@
 
 import { promptAction, router } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { bundleManager } from '@kit.AbilityKit';
+import { bundleManager, common, Want } from '@kit.AbilityKit';
 import { AppTheme, HEADER_CONTENT_HEIGHT } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
 import { GlassBackground } from '../common/GlassBackground';
@@ -54,9 +54,46 @@ struct AboutPage {
             Column() {
               this.infoRow('原项目', 'github.com/CYQawa/YunX', true)
               Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
-              this.infoRow('鸿蒙仓库', 'github.com/Hanzinn/YunX-HarmonyOS', true)
+              this.infoRow('鸿蒙仓库', 'github.com/hanx591/YunX-HarmonyOS', true)
               Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1).margin({ left: 16 })
               this.infoRow('开源协议', 'AGPL-3.0', false)
+            }
+            .width('100%')
+            .backgroundColor(AppTheme.glassBg(this.isDark))
+            .borderRadius(18)
+            .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
+            .shadow({ radius: 14, color: AppTheme.glassShadow(this.isDark), offsetY: 3 })
+            .clip(true)
+
+            Column() {
+              Row({ space: 10 }) {
+                Column({ space: 2 }) {
+                  Text('爱发电赞助')
+                    .fontSize(Type.body)
+                    .fontWeight(Weight.medium)
+                    .fontColor(AppTheme.textPrimary(this.isDark))
+                  Text('afdian.com/a/hanx591 · 自愿无偿支持')
+                    .fontSize(Type.cap)
+                    .fontColor(AppTheme.brand(this.isDark))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                Text('前往')
+                  .fontSize(Type.cap)
+                  .fontWeight(Weight.medium)
+                  .fontColor(AppTheme.brand(this.isDark))
+                  .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                  .backgroundColor(AppTheme.brandTint(this.isDark))
+                  .borderRadius(12)
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+              .onClick(() => {
+                this.openSponsorPage();
+              })
             }
             .width('100%')
             .backgroundColor(AppTheme.glassBg(this.isDark))
@@ -138,6 +175,31 @@ struct AboutPage {
         });
       }
     })
+  }
+
+  private openSponsorPage(): void {
+    const url = 'https://afdian.com/a/hanx591';
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const want: Want = {
+        action: 'ohos.want.action.viewData',
+        entities: ['entity.system.browsable'],
+        uri: url
+      };
+      ctx.startAbility(want).catch(() => {
+        this.copyUrl(url, '已复制爱发电链接');
+      });
+    } catch (_e) {
+      this.copyUrl(url, '已复制爱发电链接');
+    }
+  }
+
+  private copyUrl(url: string, toastText: string): void {
+    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url);
+    pasteboard.getSystemPasteboard().setData(data).then(() => {
+      promptAction.showToast({ message: toastText });
+    }).catch(() => {
+    });
   }
 
   private appVersion(): string {
