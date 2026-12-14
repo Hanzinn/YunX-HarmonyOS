@@ -105,6 +105,9 @@ struct Index {
           if (startY >= 0 && barTop > 0 && startY > barTop - 12) {
             return;
           }
+          if (this.activeTab === 1 && (AppStorage.get<boolean>('downloadMultiSelect') ?? false)) {
+            return;
+          }
           if (event.offsetY < -15) {
             setTabBarVisible(false);
           } else if (event.offsetY > 6) {
@@ -284,6 +287,11 @@ struct Index {
    * - 底栏已显示时，2 秒内连按两次才交给系统（回桌面），否则只提示一次。
    */
   onBackPress(): boolean {
+    if (this.activeTab === 1 && (AppStorage.get<boolean>('downloadMultiSelect') ?? false)) {
+      AppStorage.setOrCreate('downloadMultiSelect', false);
+      setTabBarVisible(true);
+      return true;
+    }
     if (!this.barVisible) {
       setTabBarVisible(true);
       return true;
@@ -299,6 +307,9 @@ struct Index {
 
   private selectTab(index: number): void {
     if (this.activeTab !== index) {
+      if (this.activeTab === 1 && (AppStorage.get<boolean>('downloadMultiSelect') ?? false)) {
+        AppStorage.setOrCreate('downloadMultiSelect', false);
+      }
       this.activeTab = index;
       // 切 Tab 时底栏一定可见，避免上个页面滚动隐藏后新页面找不到底栏
       setTabBarVisible(true);

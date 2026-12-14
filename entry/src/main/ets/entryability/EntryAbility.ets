@@ -1,4 +1,4 @@
-import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Log } from '../common/Log';
@@ -81,5 +81,15 @@ export default class EntryAbility extends UIAbility {
   }
 
   onBackground(): void {
+  }
+
+  onConfigurationUpdate(newConfig: Configuration): void {
+    const sysDark = newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    AppStorage.setOrCreate('sys_color_mode_dark', sysDark);
+    const isDark = resolveThemeDark(SettingsStore.get().themeMode, sysDark);
+    setDarkMode(isDark);
+    if (this.mainWindow) {
+      applySystemBars(this.mainWindow, isDark);
+    }
   }
 }

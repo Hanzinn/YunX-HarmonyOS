@@ -66,6 +66,9 @@ export struct ResolveView {
   /** 书签与历史记录弹窗开关 */
   @State showBookmarks: boolean = false;
   @State bookmarks: BookmarkItem[] = [];
+  private filesSheetClosing: boolean = false;
+  private pendingOpenBookmarks: boolean = false;
+  private lastFilesDisappearAt: number = 0;
   /** 抖音网页辅助解析弹窗 */
   @State showDouyinWeb: boolean = false;
   @State douyinWebUrl: string = '';
@@ -164,22 +167,42 @@ export struct ResolveView {
           .height(8)
           .opacity(0.01)
       }
+      // 历史弹窗挂在独立空节点上，与文件列表/登录弹窗完全隔离，避免切换时互相触发 onDisappear
+      Blank().width(0).height(0)
+        .bindSheet($$this.showBookmarks, this.bookmarksSheet(), {
+          height: SheetSize.MEDIUM,
+          showClose: false,
+          dragBar: true,
+          backgroundColor: AppTheme.cardBg(this.isDark),
+          onDisappear: () => {
+            this.showBookmarks = false;
+            this.clearInputFocus();
+          }
+        })
     }
     .width('100%')
     .height('100%')
     // 一个组件只能挂一个 bindSheet，弹窗靠 sheetBuilder 内部分流
-    .bindSheet(this.showFiles || this.showLogin || this.showBookmarks || this.showDouyinWeb || this.showXunleiWeb, this.sheetBuilder(), {
-      height: (this.showFiles || this.showBookmarks) ? SheetSize.MEDIUM : SheetSize.LARGE,
+    .bindSheet(this.showFiles || this.showLogin || this.showDouyinWeb || this.showXunleiWeb, this.sheetBuilder(), {
+      height: this.showFiles ? SheetSize.MEDIUM : SheetSize.LARGE,
       showClose: false,
       dragBar: true,
       backgroundColor: AppTheme.cardBg(this.isDark),
       onDisappear: () => {
         this.showFiles = false;
         this.showLogin = false;
-        this.showBookmarks = false;
         this.showDouyinWeb = false;
         this.showXunleiWeb = false;
+        this.filesSheetClosing = false;
+        this.lastFilesDisappearAt = Date.now();
         this.clearInputFocus();
+        if (this.pendingOpenBookmarks) {
+          this.pendingOpenBookmarks = false;
+          setTimeout(() => {
+            this.bookmarks = BookmarkStore.get().list();
+            this.showBookmarks = true;
+          }, 80);
+        }
       }
     })
   }
@@ -195,8 +218,6 @@ export struct ResolveView {
       this.loginSheetBuilder()
     } else if (this.showFiles) {
       this.filesSheet()
-    } else if (this.showBookmarks) {
-      this.bookmarksSheet()
     } else if (this.showDouyinWeb) {
       this.douyinWebSheetBuilder()
     } else {
@@ -353,7 +374,18 @@ export struct ResolveView {
         .onClick(() => {
           this.clearInputFocus();
           this.bookmarks = BookmarkStore.get().list();
-          this.showBookmarks = true;
+          if (this.filesSheetClosing) {
+            this.pendingOpenBookmarks = true;
+            return;
+          }
+          const elapsed = Date.now() - this.lastFilesDisappearAt;
+          if (elapsed < 150) {
+            setTimeout(() => {
+              this.showBookmarks = true;
+            }, 150 - elapsed);
+          } else {
+            this.showBookmarks = true;
+          }
         })
       }
       .width('100%')
@@ -662,8 +694,7 @@ export struct ResolveView {
                     if (bm.pwd.length > 0) {
                       this.pwdInput = bm.pwd;
                     }
-                    // 这里不清 showBookmarks：由 openShare() 在**置好 showFiles 之后**再清，
-                    // 若在这里先关弹窗，onDisappear 会把随后的 showFiles 一起清掉（闪一下就没了）
+                    this.showBookmarks = false;
                     this.doParse();
                   })
 
@@ -749,6 +780,7 @@ export struct ResolveView {
         .backgroundColor(AppTheme.chipBg(this.isDark))
         .borderRadius(9)
         .onClick(() => {
+          this.filesSheetClosing = true;
           this.showFiles = false;
         })
       }
@@ -1353,7 +1385,6 @@ export struct ResolveView {
         //   先置新标志时「或」始终为 true → 不会触发关闭动画 → onDisappear 不会来清场；
         //   反过来（先清后置）就会出现「弹一下又自动关闭」的竞态。
         this.showFiles = true;
-        this.showBookmarks = false;
         this.showXunleiWeb = false;
         this.showDouyinWeb = false;
         this.parsedUrl = ResolveView.shareKey(share.shareUrl.length > 0 ? share.shareUrl : this.input);

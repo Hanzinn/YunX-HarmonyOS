@@ -58,6 +58,10 @@ export const HEADER_CONTENT_HEIGHT: number = 44;
 export const TAB_BAR_VISIBLE_KEY: string = 'tab_bar_visible';
 
 export function setTabBarVisible(visible: boolean): void {
+  if (visible && (AppStorage.get<boolean>('downloadMultiSelect') ?? false) &&
+    (AppStorage.get<number>('tabIndex') ?? 0) === 1) {
+    return;
+  }
   if (AppStorage.get<boolean>(TAB_BAR_VISIBLE_KEY) !== visible) {
     AppStorage.setOrCreate<boolean>(TAB_BAR_VISIBLE_KEY, visible);
   }

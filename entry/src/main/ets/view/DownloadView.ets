@@ -15,11 +15,12 @@ import { fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import { common, Want, wantConstant } from '@kit.AbilityKit';
 import { DownloadEngine, DownloadTask, TaskStatus } from '../download/DownloadEngine';
 import { SettingsStore } from '../common/SettingsStore';
-import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT, onContentScroll, setTabBarVisible } from '../common/SystemBar';
+import { AppTheme, contentBottomPad, HEADER_CONTENT_HEIGHT, onContentScroll, setTabBarVisible, tabBarMarginBottom } from '../common/SystemBar';
 import { Type, Weight } from '../common/Type';
 import { LineIcon } from '../common/LineIcon';
 import { FileVisual } from '../common/FileVisual';
 import { RingProgress } from '../common/RingProgress';
+import { GallerySaver } from '../common/GallerySaver';
 
 /** 状态 → 图标 / 颜色 / 底色的统一映射，避免散落在各 Builder 里 */
 class TaskVisual {
@@ -39,7 +40,11 @@ export struct DownloadView {
   /** 筛选页签：0 全部 / 1 进行中 / 2 已完成 / 3 失败 */
   @State filterIndex: number = 0;
   @State showPreview: boolean = false;
-  @State previewTaskItem: DownloadTask | null = null;
+  @State previewTitle: string = '';
+  @State previewPath: string = '';
+  @State previewIsImage: boolean = false;
+  @StorageLink('downloadMultiSelect') @Watch('onMultiSelectChange') multiSelect: boolean = false;
+  @State selectedIds: string[] = [];
 
   aboutToAppear(): void {
     DownloadEngine.get().load();
@@ -147,6 +152,116 @@ export struct DownloadView {
     });
   }
 
+  private doneMediaTasks(): DownloadTask[] {
+    return this.tasks.filter((t) => {
+      return t.status === TaskStatus.DONE && GallerySaver.isMedia(t.name);
+    });
+  }
+
+  private isSelected(id: string): boolean {
+    return this.selectedIds.indexOf(id) >= 0;
+  }
+
+  onMultiSelectChange(): void {
+    if (this.multiSelect) {
+      setTabBarVisible(false);
+    } else {
+      this.selectedIds = [];
+      setTabBarVisible(true);
+    }
+  }
+
+  private enterMultiSelect(initialId: string = ''): void {
+    this.selectedIds = initialId.length > 0 ? [initialId] : [];
+    this.multiSelect = true;
+    setTabBarVisible(false);
+  }
+
+  private taskKey(task: DownloadTask): string {
+    const sel: string = this.multiSelect ? (this.isSelected(task.id) ? '_S' : '_U') : '';
+    return `${task.id}_${task.status}_${task.downloaded}${sel}`;
+  }
+
+  private toggleSelect(task: DownloadTask): void {
+    const idx = this.selectedIds.indexOf(task.id);
+    if (idx >= 0) {
+      const next = this.selectedIds.slice(0);
+      next.splice(idx, 1);
+      this.selectedIds = next;
+    } else {
+      this.selectedIds = this.selectedIds.concat([task.id]);
+    }
+  }
+
+  private toggleSelectAll(): void {
+    if (this.tasks.length === 0) {
+      return;
+    }
+    if (this.selectedIds.length === this.tasks.length) {
+      this.selectedIds = [];
+    } else {
+      this.selectedIds = this.tasks.map((t) => t.id);
+    }
+  }
+
+  private exitMultiSelect(): void {
+    this.multiSelect = false;
+    this.selectedIds = [];
+    setTabBarVisible(true);
+  }
+
+  /** 是否所有已选中的任务均为已完成的图片或视频 */
+  private canSaveSelectedToGallery(): boolean {
+    if (this.selectedIds.length === 0) {
+      return false;
+    }
+    for (let i = 0; i < this.selectedIds.length; i++) {
+      const id = this.selectedIds[i];
+      const task = this.tasks.find((t) => t.id === id);
+      if (task === undefined || task.status !== TaskStatus.DONE || !GallerySaver.isMedia(task.name)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private selectedPaths(): string[] {
+    const paths: string[] = [];
+    for (let i = 0; i < this.tasks.length; i++) {
+      const t = this.tasks[i];
+      if (this.isSelected(t.id) && t.status === TaskStatus.DONE && GallerySaver.isMedia(t.name)) {
+        paths.push(t.savePath);
+      }
+    }
+    return paths;
+  }
+
+  private confirmDeleteSelected(): void {
+    const count = this.selectedIds.length;
+    if (count === 0) {
+      return;
+    }
+    promptAction.showDialog({
+      title: '批量删除',
+      message: `确定要删除选中的 ${count} 个任务吗？已下载的文件会一并清除。`,
+      buttons: [
+        { text: '取消', color: AppTheme.textSecondary(this.isDark) },
+        { text: '删除', color: $r('app.color.danger') }
+      ]
+    }).then((data) => {
+      if (data.index === 1) {
+        const ids = this.selectedIds.slice(0);
+        for (let i = 0; i < ids.length; i++) {
+          DownloadEngine.get().remove(ids[i], true);
+        }
+        this.refresh();
+        this.exitMultiSelect();
+        promptAction.showToast({ message: `已删除 ${ids.length} 个任务` });
+      }
+    }).catch(() => {
+    });
+  }
+
   build() {
     Column() {
       this.header()
@@ -171,7 +286,7 @@ export struct DownloadView {
                   ListItem() {
                     this.taskCard(task)
                   }
-                }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
+                }, (task: DownloadTask) => this.taskKey(task))
               }
 
               if (this.failedTasks().length > 0) {
@@ -180,7 +295,7 @@ export struct DownloadView {
                   ListItem() {
                     this.taskCard(task)
                   }
-                }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
+                }, (task: DownloadTask) => this.taskKey(task))
               }
 
               if (this.doneTasks().length > 0) {
@@ -189,7 +304,7 @@ export struct DownloadView {
                   ListItem() {
                     this.taskCard(task)
                   }
-                }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
+                }, (task: DownloadTask) => this.taskKey(task))
               }
             } else {
               if (this.filterIndex === 1) {
@@ -202,28 +317,37 @@ export struct DownloadView {
                 ListItem() {
                   this.taskCard(task)
                 }
-              }, (task: DownloadTask) => `${task.id}_${task.status}_${task.downloaded}`)
+              }, (task: DownloadTask) => this.taskKey(task))
             }
           }
           .width('100%')
           .layoutWeight(1)
           .padding({ top: 8, bottom: this.bottomPad() })
           .scrollBar(BarState.Off)
-          // 底栏显隐：上滑看更多 → 隐藏；下拉 / 滚到顶底 → 立刻恢复
+          // 底栏显隐：多选模式下锁定隐藏底栏；非多选模式下上滑隐藏、下拉或到顶底恢复
           .onScroll((xOffset: number, yOffset: number) => {
-            onContentScroll(yOffset);
+            if (!this.multiSelect) {
+              onContentScroll(yOffset);
+            }
           })
-          // List 没有 onScrollEdge，用 onReachStart / onReachEnd 对应「滚到顶 / 底」
           .onReachStart(() => {
-            setTabBarVisible(true);
+            if (!this.multiSelect) {
+              setTabBarVisible(true);
+            }
           })
           .onReachEnd(() => {
-            setTabBarVisible(true);
+            if (!this.multiSelect) {
+              setTabBarVisible(true);
+            }
           })
           // 列表入场：整体淡入
           .opacity(this.appeared ? 1 : 0)
           .animation({ duration: 260, curve: Curve.EaseOut })
         }
+      }
+
+      if (this.multiSelect) {
+        this.multiSelectBar()
       }
     }
     .width('100%')
@@ -237,13 +361,14 @@ export struct DownloadView {
           this.switchFilterBySwipe(event.offsetX);
         })
     )
-    .bindSheet(this.showPreview, this.previewSheet(), {
+    .bindSheet($$this.showPreview, this.previewSheet(), {
       height: SheetSize.LARGE,
       showClose: false,
       dragBar: true,
       backgroundColor: AppTheme.cardBg(this.isDark),
       onDisappear: () => {
         this.showPreview = false;
+        this.previewPath = '';
       }
     })
   }
@@ -423,6 +548,29 @@ export struct DownloadView {
         .layoutWeight(1)
 
         Row({ space: 8 }) {
+          if (this.tasks.length > 0) {
+            Row({ space: 4 }) {
+              Text(this.multiSelect ? '取消' : '多选')
+                .fontSize(Type.cap)
+                .fontWeight(Weight.normal)
+                .fontColor(this.multiSelect ? AppTheme.brand(this.isDark) : AppTheme.textMuted(this.isDark))
+            }
+            .padding({ left: 11, right: 11, top: 7, bottom: 7 })
+            .backgroundColor(this.multiSelect ? AppTheme.brandTint(this.isDark) : AppTheme.glassBg(this.isDark))
+            .borderRadius(17)
+            .border({
+              width: 1,
+              color: this.multiSelect ? AppTheme.brand(this.isDark) : AppTheme.glassBorder(this.isDark)
+            })
+            .onClick(() => {
+              if (this.multiSelect) {
+                this.exitMultiSelect();
+              } else {
+                this.enterMultiSelect();
+              }
+            })
+          }
+
           Row({ space: 6 }) {
             LineIcon({ name: 'folder', iconSize: 13, tone: 'muted' })
             Text('下载目录')
@@ -492,8 +640,12 @@ export struct DownloadView {
   @Builder
   taskCard(task: DownloadTask) {
     // 对齐百度网盘下载列表：**不要卡片底/描边/阴影**，一行三段
-    //   文件徽章 | 文件名 / 中间长条进度 / 「大小 状态(或速度)」 | 右侧图标区
+    //   [多选框] | 文件徽章 | 文件名 / 中间长条进度 / 「大小 状态(或速度)」 | 右侧图标区
     Row({ space: 10 }) {
+      if (this.multiSelect) {
+        this.selectCheckBox(task)
+      }
+
       this.statusBadge(task)
 
       Column({ space: 7 }) {
@@ -544,8 +696,14 @@ export struct DownloadView {
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
       .onClick(() => {
-        if (task.status === TaskStatus.DONE) {
-          this.openWithSystemApp(task);
+        if (this.multiSelect) {
+          this.toggleSelect(task);
+        } else if (task.status === TaskStatus.DONE) {
+          if (this.isPreviewable(task.name)) {
+            this.openPreview(task);
+          } else {
+            this.openWithSystemApp(task);
+          }
         } else if (task.status === TaskStatus.FAILED) {
           promptAction.showDialog({
             title: '下载失败',
@@ -556,44 +714,53 @@ export struct DownloadView {
       })
 
       // 右侧操作区：32vp 独立点击区 + 6vp 间隔，避免按钮挤成一团。
-      Row({ space: 6 }) {
-        // 已完成：支持应用内预览（图片/视频）
-        if (task.status === TaskStatus.DONE && this.isPreviewable(task.name)) {
-          this.iconAction('play', '预览', () => {
-            this.previewTaskItem = task;
-            this.showPreview = true;
-          }, true)
-        }
+      if (!this.multiSelect) {
+        Row({ space: 6 }) {
+          // 已完成图片/视频：与直链/删除一致的纯线性无背景图标按钮（点击弹出系统图库确认）
+          if (task.status === TaskStatus.DONE && GallerySaver.isMedia(task.name)) {
+            this.iconAction('download', '保存到图库', () => {
+              this.saveTaskWithDialog(task.savePath);
+            })
+          }
 
-        if (task.status === TaskStatus.DOWNLOADING || task.status === TaskStatus.QUEUED) {
-          this.iconAction('pause', '暂停', () => {
-            DownloadEngine.get().pause(task.id);
-            this.refresh();
-          }, true)
-        }
-        if (task.status === TaskStatus.PAUSED || task.status === TaskStatus.FAILED) {
-          this.iconAction('play', task.status === TaskStatus.FAILED ? '重试' : '继续', () => {
-            DownloadEngine.get().start(task.id);
-            this.refresh();
-          }, true)
-        }
+          if (task.status === TaskStatus.DOWNLOADING || task.status === TaskStatus.QUEUED) {
+            this.iconAction('pause', '暂停', () => {
+              DownloadEngine.get().pause(task.id);
+              this.refresh();
+            }, true)
+          }
+          if (task.status === TaskStatus.PAUSED || task.status === TaskStatus.FAILED) {
+            this.iconAction('play', task.status === TaskStatus.FAILED ? '重试' : '继续', () => {
+              DownloadEngine.get().start(task.id);
+              this.refresh();
+            }, true)
+          }
 
-        // 复制直链（浏览器下载）
-        this.iconAction('link', '复制直链', () => {
-          this.copyLink(task);
-        })
+          // 复制直链（浏览器下载）
+          this.iconAction('link', '复制直链', () => {
+            this.copyLink(task);
+          })
 
-        // 删除（二次确认）
-        this.iconAction('trash', '删除', () => {
-          this.confirmDelete(task);
-        })
+          // 删除（二次确认）
+          this.iconAction('trash', '删除', () => {
+            this.confirmDelete(task);
+          })
+        }
+        .flexShrink(0)
       }
-      .flexShrink(0)
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ top: 17, bottom: 17 })
     .border({ width: { bottom: 0.5 }, color: AppTheme.divider(this.isDark) })
+    .gesture(
+      LongPressGesture({ repeat: false })
+        .onAction(() => {
+          if (!this.multiSelect) {
+            this.enterMultiSelect(task.id);
+          }
+        })
+    )
   }
 
   /** 文件类型图标沿用原型线条与语义底色。 */
@@ -737,11 +904,31 @@ export struct DownloadView {
     return this.isImageFile(name) || this.isVideoFile(name);
   }
 
+  private openPreview(task: DownloadTask): void {
+    const title = task.name;
+    const path = task.savePath;
+    const isImg = this.isImageFile(task.name);
+    if (this.showPreview) {
+      this.showPreview = false;
+      setTimeout(() => {
+        this.previewTitle = title;
+        this.previewPath = path;
+        this.previewIsImage = isImg;
+        this.showPreview = true;
+      }, 60);
+    } else {
+      this.previewTitle = title;
+      this.previewPath = path;
+      this.previewIsImage = isImg;
+      this.showPreview = true;
+    }
+  }
+
   @Builder
   previewSheet() {
     Column({ space: 12 }) {
       Row({ space: 10 }) {
-        Text(this.previewTaskItem === null ? '媒体预览' : this.previewTaskItem.name)
+        Text(this.previewTitle.length === 0 ? '媒体预览' : this.previewTitle)
           .fontSize(Type.head)
           .fontWeight(Weight.strong)
           .fontColor(AppTheme.textPrimary(this.isDark))
@@ -761,16 +948,16 @@ export struct DownloadView {
       }
       .width('100%')
 
-      if (this.previewTaskItem !== null) {
-        if (this.isImageFile(this.previewTaskItem.name)) {
-          Image(this.previewUri(this.previewTaskItem.savePath))
+      if (this.previewPath.length > 0) {
+        if (this.previewIsImage) {
+          Image(this.previewUri(this.previewPath))
             .width('100%')
             .layoutWeight(1)
             .objectFit(ImageFit.Contain)
             .borderRadius(12)
             .backgroundColor(AppTheme.inputBg(this.isDark))
-        } else if (this.isVideoFile(this.previewTaskItem.name)) {
-          Video({ src: this.previewUri(this.previewTaskItem.savePath) })
+        } else {
+          Video({ src: this.previewUri(this.previewPath) })
             .width('100%')
             .layoutWeight(1)
             .autoPlay(true)
@@ -881,6 +1068,145 @@ export struct DownloadView {
         const err = e2 as Error;
         promptAction.showToast({ message: `无法打开目录：${err.message}` });
       }
+    }
+  }
+
+  @Builder
+  selectCheckBox(task: DownloadTask) {
+    Column() {
+      if (this.isSelected(task.id)) {
+        Column() {
+          SymbolGlyph($r('sys.symbol.checkmark'))
+            .fontSize(12)
+            .fontColor([Color.White])
+        }
+        .width(20)
+        .height(20)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(AppTheme.brand(this.isDark))
+        .borderRadius(10)
+      } else {
+        Column()
+          .width(20)
+          .height(20)
+          .borderRadius(10)
+          .border({ width: 1.5, color: AppTheme.textMuted(this.isDark) })
+      }
+    }
+    .width(24)
+    .height(24)
+    .justifyContent(FlexAlign.Center)
+    .onClick(() => {
+      this.toggleSelect(task);
+    })
+  }
+
+  @Builder
+  multiSelectBar() {
+    Row({ space: 8 }) {
+      Text(`已选 ${this.selectedIds.length} 项`)
+        .fontSize(Type.sub)
+        .fontWeight(Weight.medium)
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .layoutWeight(1)
+
+      Button(this.selectedIds.length === this.tasks.length && this.tasks.length > 0 ? '全不选' : '全选')
+        .fontSize(Type.cap)
+        .height(32)
+        .padding({ left: 10, right: 10 })
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .fontColor(AppTheme.textPrimary(this.isDark))
+        .borderRadius(16)
+        .onClick(() => {
+          this.toggleSelectAll();
+        })
+
+      if (this.canSaveSelectedToGallery()) {
+        SaveButton({ icon: SaveIconStyle.FULL_FILLED, text: SaveDescription.SAVE, buttonType: ButtonType.Capsule })
+          .height(32)
+          .padding({ left: 12, right: 12 })
+          .backgroundColor(AppTheme.brandTint(this.isDark))
+          .fontColor(AppTheme.brand(this.isDark))
+          .iconColor(AppTheme.brand(this.isDark))
+          .fontSize(Type.cap)
+          .iconSize(14)
+          .onClick((_event: ClickEvent, result: SaveButtonOnClickResult) => {
+            if (result === SaveButtonOnClickResult.SUCCESS) {
+              const paths = this.selectedPaths();
+              this.saveTasksToGallery(paths, true);
+            } else {
+              promptAction.showToast({ message: '未获得图库保存授权' });
+            }
+          })
+      } else {
+        Row({ space: 4 }) {
+          LineIcon({ name: 'download', iconSize: 13, tone: 'muted' })
+          Text('保存')
+            .fontSize(Type.cap)
+            .fontColor(AppTheme.textMuted(this.isDark))
+        }
+        .height(32)
+        .padding({ left: 12, right: 12 })
+        .backgroundColor(AppTheme.chipBg(this.isDark))
+        .borderRadius(16)
+        .opacity(0.55)
+      }
+
+      Row({ space: 4 }) {
+        LineIcon({ name: 'trash', iconSize: 13, tone: this.selectedIds.length > 0 ? 'danger' : 'muted' })
+        Text('删除')
+          .fontSize(Type.cap)
+          .fontColor(this.selectedIds.length > 0 ? $r('app.color.danger') : AppTheme.textMuted(this.isDark))
+      }
+      .height(32)
+      .padding({ left: 12, right: 12 })
+      .backgroundColor(this.selectedIds.length > 0 ? AppTheme.dangerBg(this.isDark) : AppTheme.chipBg(this.isDark))
+      .borderRadius(16)
+      .opacity(this.selectedIds.length > 0 ? 1 : 0.55)
+      .enabled(this.selectedIds.length > 0)
+      .onClick(() => {
+        this.confirmDeleteSelected();
+      })
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+    .margin({ bottom: tabBarMarginBottom(this.navBarH) })
+    .backgroundColor(AppTheme.cardBg(this.isDark))
+    .borderRadius(20)
+    .border({ width: 1, color: AppTheme.cardBorder(this.isDark) })
+    .shadow({ radius: 16, color: AppTheme.cardShadow(this.isDark), offsetY: 4 })
+  }
+
+  private async saveTaskWithDialog(path: string): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const res = await GallerySaver.saveFilesWithDialog(ctx, [path]);
+      if (res.saved > 0) {
+        promptAction.showToast({ message: '已保存到系统图库' });
+      } else if (res.failed > 0) {
+        promptAction.showToast({ message: '保存到图库失败' });
+      }
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: `保存失败：${err.message}` });
+    }
+  }
+
+  private async saveTasksToGallery(paths: string[], exitSelect: boolean = false): Promise<void> {
+    if (paths.length === 0) {
+      return;
+    }
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const res = await GallerySaver.saveFiles(ctx, paths);
+    if (exitSelect) {
+      this.exitMultiSelect();
+    }
+    if (res.saved > 0 && res.failed === 0) {
+      promptAction.showToast({ message: res.saved === 1 ? '已保存到系统图库' : `已保存 ${res.saved} 项到系统图库` });
+    } else if (res.saved > 0) {
+      promptAction.showToast({ message: `已保存 ${res.saved} 项，失败 ${res.failed} 项` });
+    } else {
+      promptAction.showToast({ message: '保存到图库失败' });
     }
   }
 }

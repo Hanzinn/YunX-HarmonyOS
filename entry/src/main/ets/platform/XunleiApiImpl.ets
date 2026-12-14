@@ -1273,10 +1273,7 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
     while (attempt < 2) {
       const headers: Record<string, string> = this.panHeaders(token, effectiveDeviceId, captchaToken, anonymous);
       const request: HttpRequest = isPost ? HttpRequest.post(url, body, headers) : HttpRequest.get(url, headers);
-      // 只在「重试」时打日志：正常一次过不该刷屏，出错时下面的响应异常日志已经够定位
-      if (attempt > 0) {
-        Log.info(`迅雷 pan 重试 ${action} 第${attempt + 1}次 captcha=${captchaToken.length}位`);
-      }
+      request.quiet4xx = true;
       const res: HttpResponse = await this.sendOnce(request, action);
       const text: string = res.text;
       if (text.length === 0) {
@@ -1292,9 +1289,9 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
       if (res.ok() && errorText.length === 0) {
         return text;
       }
-      Log.warn(`迅雷 pan 响应异常 ${action} HTTP=${res.status} err=${errorText} ` +
-        `desc=${strOr(envelope.error_description, '')} msg=${strOr(envelope.message, '')}`);
       if (!anonymous && (res.status === 401 || errorText === 'unauthenticated')) {
+        Log.warn(`迅雷 pan 响应异常 ${action} HTTP=${res.status} err=${errorText} ` +
+          `desc=${strOr(envelope.error_description, '')} msg=${strOr(envelope.message, '')}`);
         throw new Error('迅雷登录态已失效，请重新登录迅雷网盘');
       }
       if ((errorText === 'captcha_invalid' || errorText === 'captcha_required') && attempt === 0) {
@@ -1305,6 +1302,11 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
         XunleiApi.captchaAction = '';
         captchaToken = await this.ensureCaptcha(effectiveDeviceId, action, anonymous);
         continue;
+      }
+      // 自己的分享不允许转存属于预期分支（上层会直接跳过转存改取详情），不打告警
+      if (errorText !== 'file_restore_own') {
+        Log.warn(`迅雷 pan 响应异常 ${action} HTTP=${res.status} err=${errorText} ` +
+          `desc=${strOr(envelope.error_description, '')} msg=${strOr(envelope.message, '')}`);
       }
       throw new Error(this.describeError(envelope, res.status));
     }

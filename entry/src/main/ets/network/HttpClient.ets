@@ -26,6 +26,8 @@ export class HttpRequest {
   expectBuffer: boolean = false;
   /** 代理：空串表示直连 */
   proxyHost: string = '';
+  /** 调用方自行处理重试/兜底的 4xx 状态码时置 true，避免无意义告警刷屏 */
+  quiet4xx: boolean = false;
 
   static get(url: string, headers: Record<string, string>): HttpRequest {
     const r = new HttpRequest();
@@ -98,8 +100,9 @@ export class HttpClient {
       }
       const res = await request.request(req.url, options);
       // 只记「方法 + 主机 + 状态码」：query 里有 token，绝不能整条落日志
-      if ((res.responseCode as number) >= 400) {
-        Log.warn(`HTTP ${res.responseCode as number} ${req.method} ${DebugLog.hostOf(req.url)}`);
+      const code: number = res.responseCode as number;
+      if (code >= 500 || (code >= 400 && !req.quiet4xx)) {
+        Log.warn(`HTTP ${code} ${req.method} ${DebugLog.hostOf(req.url)}`);
       }
       const out = new HttpResponse();
       out.status = res.responseCode as number;
