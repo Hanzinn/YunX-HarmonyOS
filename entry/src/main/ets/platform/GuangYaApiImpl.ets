@@ -29,6 +29,7 @@ import { HttpClient, HttpRequest, HttpResponse } from '../network/HttpClient';
 import { DownloadEntry, ShareDetail, ShareFile } from '../model/ShareModels';
 import { SharePlatform } from '../model/Platform';
 import { NetdiskApi } from './NetdiskApi';
+import { DriveQuota, PersonalDriveApi } from './PersonalDriveApi';
 
 // ---------- 响应/请求 JSON 结构 ----------
 
@@ -110,6 +111,7 @@ interface GyFileListData {
   cursor?: string | number;
   hasMore?: boolean;
   total?: string | number;
+  totalCount?: string | number;
 }
 
 interface GyFileListResp extends GyStatus, GyFileListData {
@@ -139,6 +141,35 @@ interface GyUserMeResp extends GyStatus {
   user_id?: string;
   userId?: string;
   nickname?: string;
+}
+
+/** 容量信息（POST /assets/v1/get_assets） */
+interface GyQuotaData {
+  totalSpaceSize?: string | number;
+  usedSpaceSize?: string | number;
+}
+
+interface GyQuotaResp extends GyStatus, GyQuotaData {
+  data?: GyQuotaData;
+}
+
+/** 异步任务（重命名/删除）状态：data.status 0/1 处理中，2 成功，3 失败 */
+interface GyTaskDetail {
+  code?: string | number;
+  msg?: string;
+}
+
+interface GyActionData {
+  taskId?: string;
+  status?: string | number;
+  detail?: GyTaskDetail;
+  fileId?: string;
+  id?: string;
+  resType?: string | number;
+}
+
+interface GyActionResp extends GyStatus, GyActionData {
+  data?: GyActionData;
 }
 
 // ---------- 请求体结构 ----------
@@ -192,7 +223,7 @@ class GyPage {
  * 空 Cookie 下也可用；只有「受限分享」（业务码 207）才需要登录后转存，本实现按任务要求省略
  * 转存链路，遇到 207 抛出明确的中文提示。
  */
-export class GuangYaApi implements NetdiskApi {
+export class GuangYaApi implements NetdiskApi, PersonalDriveApi {
   // ---- 常量（对齐 GuangYaConstants.kt） ----
   private static readonly CLIENT_ID: string = 'aMe-8VSlkrbQXpUR';
   private static readonly WEB_SITE: string = 'https://www.guangyapan.com';
@@ -214,6 +245,20 @@ export class GuangYaApi implements NetdiskApi {
     'https://api.guangyapan.com/userres/v1/get_share_page_files_list';
   private static readonly SHARE_DOWNLOAD: string =
     'https://api.guangyapan.com/userres/v1/get_share_download_url';
+  private static readonly GET_ASSETS: string = 'https://api.guangyapan.com/assets/v1/get_assets';
+  private static readonly FILE_LIST: string =
+    'https://api.guangyapan.com/userres/v1/file/get_file_list';
+  private static readonly CREATE_DIR: string =
+    'https://api.guangyapan.com/userres/v1/file/create_dir';
+  private static readonly FILE_RENAME: string =
+    'https://api.guangyapan.com/userres/v1/file/rename';
+  private static readonly FILE_DELETE: string =
+    'https://api.guangyapan.com/userres/v1/file/delete_file';
+  private static readonly RES_DOWNLOAD: string =
+    'https://api.guangyapan.com/userres/v1/get_res_download_url';
+  private static readonly TASK_STATUS: string =
+    'https://api.guangyapan.com/userres/v1/get_task_status';
+  private static readonly MAX_TASK_POLLS: number = 40;
   private static readonly USER_ME: string = 'https://account.guangyapan.com/v1/user/me';
   /** 分享页大小（原实现 100） */
   private static readonly PAGE_SIZE: number = 100;
@@ -361,6 +406,213 @@ export class GuangYaApi implements NetdiskApi {
     entry.headers['User-Agent'] = GuangYaApi.WEB_UA;
     entry.headers['Referer'] = GuangYaApi.DOWNLOAD_REFERER;
     return entry;
+  }
+
+  // ---------- PersonalDriveApi（个人云盘管理） ----------
+
+  /** 空间容量：POST /assets/v1/get_assets（data.totalSpaceSize / usedSpaceSize，单位字节） */
+  async getQuota(cookie: string): Promise<DriveQuota | null> {
+    const token: string = GuangYaApi.accessTokenOfCookie(cookie);
+    if (token.length === 0) {
+      return null;
+    }
+    try {
+      const raw: string = await this.postBusiness(GuangYaApi.GET_ASSETS, '{}', token, '查询空间容量');
+      let resp: GyQuotaResp;
+      try {
+        resp = JSON.parse(raw) as GyQuotaResp;
+      } catch (err) {
+        return null;
+      }
+      if (!GuangYaApi.isSuccess(resp)) {
+        return null;
+      }
+      const data: GyQuotaData = resp.data !== undefined && resp.data !== null ? resp.data : resp;
+      const total: number = GuangYaApi.num(data.totalSpaceSize, 0);
+      const used: number = GuangYaApi.num(data.usedSpaceSize, 0);
+      if (total <= 0) {
+        return null;
+      }
+      return new DriveQuota(used, total);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  /**
+   * 个人盘列目录：POST /userres/v1/file/get_file_list
+   * body { parentId, pageSize:100, orderBy:0, sortType:0, page }；根目录 parentId 传空串。
+   */
+  async listPersonalDir(dirId: string, cookie: string): Promise<ShareFile[]> {
+    const token: string = this.requirePersonalToken(cookie);
+    const parent: string = GuangYaApi.parentIdOf(dirId);
+    const all: ShareFile[] = [];
+    const seen: Map<string, boolean> = new Map<string, boolean>();
+    for (let page: number = 0; page < GuangYaApi.MAX_PAGES; page++) {
+      const body: string = `{"parentId":${JSON.stringify(parent)},"pageSize":100,` +
+        `"orderBy":0,"sortType":0,"page":${page}}`;
+      const raw: string = await this.postBusiness(GuangYaApi.FILE_LIST, body, token, '个人盘文件列表');
+      const resp: GyFileListResp | null = GuangYaApi.parseFileListResponse(raw);
+      if (resp === null) {
+        throw new Error('光鸭个人盘文件列表响应格式异常');
+      }
+      GuangYaApi.checkBusiness(resp, '获取个人盘文件列表');
+      let data: GyFileListData = resp;
+      if (resp.data !== undefined && resp.data !== null) {
+        data = resp.data;
+      }
+      const items: GyFileItem[] = GuangYaApi.listOf(data);
+      let added: number = 0;
+      for (let i: number = 0; i < items.length; i++) {
+        const file: ShareFile = GuangYaApi.mapFile(items[i]);
+        if (file.fid.length === 0 || seen.has(file.fid)) {
+          continue;
+        }
+        seen.set(file.fid, true);
+        all.push(file);
+        added++;
+      }
+      const totalRaw: string | number | undefined = data.total !== undefined && data.total !== null
+        ? data.total : data.totalCount;
+      const total: number = GuangYaApi.num(totalRaw, 0);
+      if (added === 0 || items.length < 100 || (total > 0 && all.length >= total)) {
+        break;
+      }
+    }
+    return all;
+  }
+
+  /** 个人盘直链：POST /userres/v1/get_res_download_url（body fileId） */
+  async getPersonalDownloadUrl(fid: string, cookie: string): Promise<DownloadEntry> {
+    const token: string = this.requirePersonalToken(cookie);
+    const fileId: string = fid.trim();
+    if (fileId.length === 0) {
+      throw new Error('光鸭下载参数不完整：缺少文件 ID');
+    }
+    const body: string = `{"fileId":${JSON.stringify(fileId)}}`;
+    const raw: string = await this.postBusiness(GuangYaApi.RES_DOWNLOAD, body, token, '个人盘下载地址');
+    const resp: GyDownloadResp | null = GuangYaApi.parseDownloadResponse(raw);
+    if (resp === null) {
+      throw new Error('光鸭个人盘下载地址响应格式异常');
+    }
+    GuangYaApi.checkBusiness(resp, '获取个人盘下载地址');
+    const data: GyDownloadData = resp.data !== undefined && resp.data !== null ? resp.data : resp;
+    const url: string = GuangYaApi.first([
+      GuangYaApi.text(data.signedURL), GuangYaApi.text(data.signedUrl),
+      GuangYaApi.text(data.downloadUrl), GuangYaApi.text(data.download_url),
+      GuangYaApi.text(data.url), GuangYaApi.text(data.cdnUrl)
+    ]);
+    if (url.length === 0) {
+      throw new Error('光鸭未返回可用的下载地址（请确认文件权限或稍后重试）');
+    }
+    const entry: DownloadEntry = new DownloadEntry();
+    entry.name = GuangYaApi.first([
+      GuangYaApi.text(data.fileName), GuangYaApi.text(data.name), fileId
+    ]);
+    entry.url = url;
+    entry.size = GuangYaApi.num(data.size, -1);
+    entry.headers['User-Agent'] = GuangYaApi.WEB_UA;
+    entry.headers['Referer'] = GuangYaApi.DOWNLOAD_REFERER;
+    return entry;
+  }
+
+  /** 新建文件夹：POST /userres/v1/file/create_dir（failIfNameExist=true） */
+  async createPersonalFolder(parentId: string, name: string, cookie: string): Promise<void> {
+    const token: string = this.requirePersonalToken(cookie);
+    const folderName: string = name.trim();
+    if (folderName.length === 0) {
+      throw new Error('文件夹名称不能为空');
+    }
+    const body: string = `{"parentId":${JSON.stringify(GuangYaApi.parentIdOf(parentId))},` +
+      `"dirName":${JSON.stringify(folderName)},"failIfNameExist":true}`;
+    const raw: string = await this.postBusiness(GuangYaApi.CREATE_DIR, body, token, '新建文件夹');
+    const resp: GyActionResp = GuangYaApi.parseActionResponse(raw);
+    GuangYaApi.checkBusiness(resp, '新建文件夹');
+  }
+
+  /** 重命名：POST /userres/v1/file/rename（可能返回 taskId，需要轮询） */
+  async renamePersonalFile(fid: string, newName: string, cookie: string): Promise<void> {
+    const token: string = this.requirePersonalToken(cookie);
+    const fileId: string = fid.trim();
+    const name: string = newName.trim();
+    if (fileId.length === 0) {
+      throw new Error('光鸭重命名参数不完整：缺少文件 ID');
+    }
+    if (name.length === 0) {
+      throw new Error('新名称不能为空');
+    }
+    const body: string = `{"fileId":${JSON.stringify(fileId)},"newName":${JSON.stringify(name)}}`;
+    const raw: string = await this.postBusiness(GuangYaApi.FILE_RENAME, body, token, '重命名');
+    const resp: GyActionResp = GuangYaApi.parseActionResponse(raw);
+    GuangYaApi.checkBusiness(resp, '重命名');
+    await this.waitTask(resp, token, '重命名');
+  }
+
+  /** 删除：POST /userres/v1/file/delete_file（body fileIds，可能返回 taskId） */
+  async deletePersonalFileById(fid: string, cookie: string): Promise<void> {
+    const token: string = this.requirePersonalToken(cookie);
+    const fileId: string = fid.trim();
+    if (fileId.length === 0) {
+      throw new Error('光鸭删除参数不完整：缺少文件 ID');
+    }
+    const body: string = `{"fileIds":[${JSON.stringify(fileId)}]}`;
+    const raw: string = await this.postBusiness(GuangYaApi.FILE_DELETE, body, token, '删除文件');
+    const resp: GyActionResp = GuangYaApi.parseActionResponse(raw);
+    GuangYaApi.checkBusiness(resp, '删除文件');
+    await this.waitTask(resp, token, '删除文件');
+  }
+
+  private requirePersonalToken(cookie: string): string {
+    const token: string = GuangYaApi.accessTokenOfCookie(cookie);
+    if (token.length === 0) {
+      throw new Error('请先登录光鸭云盘并保存 access token');
+    }
+    return token;
+  }
+
+  /** 等待异步任务完成；无 taskId 视为同步成功 */
+  private async waitTask(resp: GyActionResp, token: string, what: string): Promise<void> {
+    let taskId: string = GuangYaApi.text(resp.taskId);
+    if (taskId.length === 0 && resp.data !== undefined && resp.data !== null) {
+      taskId = GuangYaApi.text(resp.data.taskId);
+    }
+    if (taskId.length === 0) {
+      return;
+    }
+    for (let attempt: number = 0; attempt < GuangYaApi.MAX_TASK_POLLS; attempt++) {
+      await GuangYaApi.sleep(600);
+      const body: string = `{"taskId":${JSON.stringify(taskId)}}`;
+      const raw: string = await this.postBusiness(GuangYaApi.TASK_STATUS, body, token, '查询任务状态');
+      const statusResp: GyActionResp = GuangYaApi.parseActionResponse(raw);
+      GuangYaApi.checkBusiness(statusResp, '查询任务状态');
+      const data: GyActionData = statusResp.data !== undefined && statusResp.data !== null
+        ? statusResp.data : statusResp;
+      const statusValue: string | number | undefined = data.status !== undefined && data.status !== null
+        ? data.status : statusResp.status;
+      const status: number = GuangYaApi.num(statusValue, -1);
+      if (status === 2) {
+        const detail: GyTaskDetail | undefined = data.detail !== undefined && data.detail !== null
+          ? data.detail : statusResp.detail;
+        if (detail !== undefined && detail !== null) {
+          const code: string = GuangYaApi.text(detail.code);
+          if (code.length > 0 && code !== '0') {
+            const msg: string = GuangYaApi.text(detail.msg);
+            throw new Error(`光鸭${what}失败：${msg.length > 0 ? msg : `错误码 ${code}`}`);
+          }
+        }
+        return;
+      }
+      if (status === 3 || status === -1) {
+        const detail: GyTaskDetail | undefined = data.detail !== undefined && data.detail !== null
+          ? data.detail : statusResp.detail;
+        const msg: string = detail !== undefined && detail !== null ? GuangYaApi.text(detail.msg) : '';
+        throw new Error(`光鸭${what}失败：${msg.length > 0 ? msg : '服务端任务失败'}`);
+      }
+      if (status !== 0 && status !== 1) {
+        throw new Error(`光鸭${what}返回未知任务状态，请刷新列表确认`);
+      }
+    }
+    throw new Error(`光鸭${what}仍在处理中，请稍后刷新确认`);
   }
 
   // ---------- 分享链路内部实现 ----------
@@ -624,6 +876,29 @@ export class GuangYaApi implements NetdiskApi {
       return null;
     }
     return resp;
+  }
+
+  private static parseActionResponse(raw: string): GyActionResp {
+    try {
+      return JSON.parse(raw) as GyActionResp;
+    } catch (err) {
+      throw new Error('光鸭个人盘响应格式异常');
+    }
+  }
+
+  /** 个人盘根目录 parentId 传空串（原有 root / 0 / / 等写法都归一化成空串） */
+  private static parentIdOf(dirId: string): string {
+    const id: string = dirId.trim();
+    if (id.length === 0 || id === '0' || id === '/' || id === 'root' || id === 'guangya_root') {
+      return '';
+    }
+    return id;
+  }
+
+  private static sleep(ms: number): Promise<void> {
+    return new Promise<void>((resolve: () => void) => {
+      setTimeout(() => resolve(), ms);
+    });
   }
 
   /** 成功判定：success 非 false、error 为空、code 为空或 "0" */

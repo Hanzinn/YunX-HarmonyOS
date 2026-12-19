@@ -42,7 +42,10 @@ struct CloudDrivePage {
   @StorageProp('isDarkMode') isDark: boolean = false;
   @StorageProp('sys_status_bar_height') statusBarH: number = 38;
   @StorageProp('sys_nav_bar_height') navBarH: number = 20;
+  /** 登录/退出/换号后 SettingsStore 会递增 accountVersion；用它驱动页面实时刷新 */
+  @StorageLink('accountVersion') @Watch('onAccountVersionChanged') accountVersion: number = 0;
   @State activePlatform: SharePlatform = SharePlatform.QUARK;
+  @State loggedIn: boolean = false;
   @State files: ShareFile[] = [];
   @State crumbs: DriveCrumb[] = [];
   @State quota: DriveQuota | null = null;
@@ -62,6 +65,8 @@ struct CloudDrivePage {
   @State renameTarget: ShareFile | null = null;
   @State renameInput: string = '';
   @State submitting: boolean = false;
+  /** 目录请求代次：切换平台/目录、刷新或登录后，旧请求的回写一律丢弃 */
+  private loadSeq: number = 0;
 
   aboutToAppear(): void {
     // 优先选中第一个已登录的平台
@@ -82,7 +87,7 @@ struct CloudDrivePage {
         this.header()
         this.platformTabs()
 
-        if (!this.isLoggedIn()) {
+        if (!this.loggedIn) {
           this.notLoggedInState()
         } else {
           Column({ space: 10 }) {
@@ -196,12 +201,13 @@ struct CloudDrivePage {
       LoginSheet({
         platform: this.activePlatform,
         onSaved: (cookie: string) => {
-          SettingsStore.get().setCookie(this.activePlatform, cookie);
-          const v = (AppStorage.get<number>('accountVersion') ?? 0) + 1;
-          AppStorage.setOrCreate('accountVersion', v);
+          // 先清 UI 状态，再写 SettingsStore：setCookie 会递增 accountVersion，
+          // 由 onAccountVersionChanged 统一刷新登录态与当前目录（只发一轮请求）
           this.showLogin = false;
           this.crumbs = [];
-          this.loadCurrentDir();
+          this.quota = null;
+          this.searchKeyword = '';
+          SettingsStore.get().setCookie(this.activePlatform, cookie);
         },
         onClose: () => {
           this.showLogin = false;
@@ -242,7 +248,7 @@ struct CloudDrivePage {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
 
-        if (this.isLoggedIn()) {
+        if (this.loggedIn) {
           Button() {
             LineIcon({ name: 'folder_add', iconSize: 18, tone: 'brand' })
           }
@@ -683,8 +689,37 @@ struct CloudDrivePage {
 
   // ---------- 逻辑 ----------
 
-  private isLoggedIn(): boolean {
-    return SettingsStore.get().getCookie(this.activePlatform).length > 0;
+  /**
+   * 登录/退出/换号后 accountVersion 会递增（SettingsStore.setCookie 内已自增）。
+   * 这里必须把登录态落到 @State 上：ArkUI V1 的 if 分支只跟踪状态变量，
+   * 直接读 SettingsStore 的 isLoggedIn() 不会让页面从「未登录」切到文件列表。
+   */
+  onAccountVersionChanged(): void {
+    const logged: boolean = SettingsStore.get().getCookie(this.activePlatform).length > 0;
+    if (!logged) {
+      this.loadSeq++;
+      this.loggedIn = false;
+      this.files = [];
+      this.crumbs = [];
+      this.quota = null;
+      this.searchKeyword = '';
+      this.loading = false;
+      this.errorMsg = '';
+      return;
+    }
+    // 登录/换号后从根目录重新加载，避免保留旧账号的面包屑与配额
+    this.crumbs = [];
+    this.quota = null;
+    this.searchKeyword = '';
+    this.loadCurrentDir();
+  }
+
+  /** 从其他页面返回时兜底同步一次登录态（账号可能在那里登录或退出） */
+  onPageShow(): void {
+    const logged: boolean = SettingsStore.get().getCookie(this.activePlatform).length > 0;
+    if (logged !== this.loggedIn) {
+      this.onAccountVersionChanged();
+    }
   }
 
   private currentDirId(): string {
@@ -715,32 +750,52 @@ struct CloudDrivePage {
   }
 
   private async loadCurrentDir(): Promise<void> {
-    if (!this.isLoggedIn()) {
+    const logged: boolean = SettingsStore.get().getCookie(this.activePlatform).length > 0;
+    this.loggedIn = logged;
+    if (!logged) {
+      this.loadSeq++;
       this.files = [];
+      this.loading = false;
       this.errorMsg = '';
       return;
     }
-    const api = PersonalDriveRegistry.apiFor(this.activePlatform);
+    const seq: number = ++this.loadSeq;
+    const platform: SharePlatform = this.activePlatform;
+    const dirId: string = this.currentDirId();
+    const api = PersonalDriveRegistry.apiFor(platform);
     if (api === null) {
+      this.loading = false;
       return;
     }
-    const cookie = SettingsStore.get().getCookie(this.activePlatform);
+    const cookie = SettingsStore.get().getCookie(platform);
     this.loading = true;
     this.errorMsg = '';
     try {
       if (this.quota === null) {
         api.getQuota(cookie).then((q) => {
-          this.quota = q;
+          // 切平台/切目录后旧配额回写丢弃（否则新平台短暂显示旧平台容量）
+          if (seq === this.loadSeq) {
+            this.quota = q;
+          }
         }).catch(() => {
         });
       }
-      this.files = await api.listPersonalDir(this.currentDirId(), cookie);
+      const loaded: ShareFile[] = await api.listPersonalDir(dirId, cookie);
+      if (seq !== this.loadSeq) {
+        return;
+      }
+      this.files = loaded;
     } catch (e) {
+      if (seq !== this.loadSeq) {
+        return;
+      }
       const err = e as Error;
       this.errorMsg = err.message;
       Log.err('加载个人云盘失败', err);
     } finally {
-      this.loading = false;
+      if (seq === this.loadSeq) {
+        this.loading = false;
+      }
     }
   }
 
