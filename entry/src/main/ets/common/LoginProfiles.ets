@@ -114,7 +114,7 @@ export class LoginProfiles {
           DESKTOP_UA, ['access_token'], LoginProfiles.localStorageScript('token'), '', '',
           '登录阿里云盘后读取本地令牌（token），用于取分享直链。');
       case SharePlatform.TIANYI:
-        return LoginProfiles.build('https://cloud.189.cn/web/login', ['https://cloud.189.cn'],
+        return LoginProfiles.build('https://cloud.189.cn/web/login.html', ['https://cloud.189.cn'],
           DESKTOP_UA, ['COOKIE_LOGIN_USER='], '', '', '',
           '登录天翼云盘；登录后会自动读取 COOKIE_LOGIN_USER 登录态。');
       case SharePlatform.CTFILE:

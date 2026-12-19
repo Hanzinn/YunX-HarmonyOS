@@ -40,6 +40,54 @@ const AUTO_PROBE_INTERVAL_MS: number = 4000;
  */
 let lastAutoProbeAt: number = 0;
 
+/**
+ * 天翼云盘桌面登录页的窄屏适配脚本（参考文析助手 desktopLoginViewportScript）。
+ *
+ * 为什么需要：天翼 `/web/login.html` 是 400px 登录面板 + 超宽宣传背景的桌面页，
+ * 而 LoginSheet 用桌面 UA（meta viewport 默认被 ArkWeb 关闭）打开后页面按 1280+ 布局，
+ * 窄弹窗里登录面板被挤到右侧、拖动/缩放后只剩空白。文档开始时注入：
+ * - viewport 固定 width=400 且允许缩放；
+ * - 主页面隐藏背景/广告/导航，把 `.login-pannel` 改成普通流式居中；
+ * - 登录 iframe（open.e.189.cn/api/logbox/...）也补 viewport，避免内部桌面布局被裁切。
+ */
+const TIANYI_VIEWPORT_SCRIPT: string =
+  `(function(){` +
+    `if (location.protocol !== 'https:' || window.__yunxTianyiViewport) return;` +
+    `window.__yunxTianyiViewport = true;` +
+    `var isTop = window.top === window;` +
+    `var apply = function(){` +
+      `if (!document.head) return;` +
+      `var host = location.hostname, path = location.pathname;` +
+      `var tianyiParent = isTop && host === 'cloud.189.cn' && path === '/web/login.html';` +
+      `var tianyiFrame = !isTop && host === 'open.e.189.cn' && path.indexOf('/api/logbox/') === 0;` +
+      `if (!tianyiParent && !tianyiFrame) return;` +
+      `var content = 'width=400,minimum-scale=0.1,maximum-scale=8,user-scalable=yes';` +
+      `var tags = Array.prototype.slice.call(document.head.querySelectorAll('meta[name="viewport"]'));` +
+      `if (!tags.length) { var tag = document.createElement('meta'); tag.name = 'viewport';` +
+        `document.head.appendChild(tag); tags = [tag]; }` +
+      `for (var i = 0; i < tags.length; i++) {` +
+        `if (tags[i].content !== content) tags[i].content = content; }` +
+      `if (tianyiParent) {` +
+        `document.documentElement.setAttribute('data-yunx-tianyi-login', '1');` +
+        `if (!document.getElementById('yunx-tianyi-login-layout')) {` +
+          `var style = document.createElement('style');` +
+          `style.id = 'yunx-tianyi-login-layout';` +
+          `style.textContent = 'html[data-yunx-tianyi-login] .main-contain{min-width:400px!important;width:100%!important;display:flex!important;justify-content:center!important;align-items:flex-start!important;box-sizing:border-box;margin:0!important;padding:24px 0!important}' +` +
+            `'html[data-yunx-tianyi-login] .main-contain>.main-center,html[data-yunx-tianyi-login] .main-contain>.robot-bg{display:none!important}' +` +
+            `'html[data-yunx-tianyi-login] .main-contain>.login-pannel{position:static!important;margin:0!important;transform:none!important;flex:none!important}' +` +
+            `'html[data-yunx-tianyi-login] #J_narBar,html[data-yunx-tianyi-login] .behind-content,html[data-yunx-tianyi-login] .footer-container,html[data-yunx-tianyi-login] .ad-placeholder-blank{display:none!important}';` +
+          `document.head.appendChild(style);` +
+        `}` +
+      `}` +
+    `};` +
+    `var install = function(){` +
+      `if (!document.head) return;` +
+      `apply();` +
+      `new MutationObserver(apply).observe(document.head, {childList: true, subtree: true, attributes: true, attributeFilter: ['name', 'content']});` +
+    `};` +
+    `if (document.head) install(); else document.addEventListener('DOMContentLoaded', install, {once: true});` +
+  `})();`;
+
 @Component
 export struct LoginSheet {
   /** 要登录哪个平台（登录页、要抓的域、取令牌脚本都由 LoginProfiles 决定） */
@@ -100,6 +148,9 @@ export struct LoginSheet {
             .onlineImageAccess(true)
             .mixedMode(MixedMode.All)
             .zoomAccess(true)
+            // 桌面 UA 下 ArkWeb 默认不解析 meta viewport；天翼登录页需要它才能按 400px 窄屏布局
+            .metaViewport(this.platform === SharePlatform.TIANYI)
+            .javaScriptOnDocumentStart(this.loginScripts())
             .onControllerAttached(() => {
               if (SettingsStore.get().getCookie(this.platform).length === 0) {
                 LoginSheet.clearPlatformWebState(this.platform);
@@ -146,6 +197,18 @@ export struct LoginSheet {
     .width('100%')
     .height('100%')
     .backgroundColor(AppTheme.cardBg(this.isDark))
+  }
+
+  /** 文档开始时注入的脚本：目前只有天翼桌面登录页需要窄屏 viewport/布局修正 */
+  private loginScripts(): ScriptItem[] {
+    if (this.platform !== SharePlatform.TIANYI) {
+      return [];
+    }
+    const item: ScriptItem = {
+      script: TIANYI_VIEWPORT_SCRIPT,
+      scriptRules: ['*']
+    };
+    return [item];
   }
 
   @Builder

@@ -126,7 +126,7 @@ export class TianyiApi implements NetdiskApi, PersonalDriveApi {
   }
 
   loginUrl(): string {
-    return 'https://cloud.189.cn/web/login';
+    return 'https://cloud.189.cn/web/login.html';
   }
 
   cookieDomain(): string {
