@@ -75,8 +75,8 @@ export class LoginProfiles {
           '123 云盘的登录令牌存在网页 localStorage（authorToken），不走 Cookie，因此必须等页面完全加载后再点保存。');
       case SharePlatform.PAN115:
         return LoginProfiles.build('https://115.com/', ['https://115.com', 'https://webapi.115.com'],
-          DESKTOP_UA, ['UID=', 'CID='], '', '', '',
-          '扫码或账号登录 115；需要 UID + CID 登录态。');
+          DESKTOP_UA, ['UID=', 'SEID='], '', '', '',
+          '扫码或账号登录 115；需要 UID + SEID 登录态。');
       case SharePlatform.XUNLEI:
         // 迅雷要额外带「网页 deviceId + 网页 captcha」，否则 pan 接口回 captcha_invalid
         // （表现为「接口错误 验证码无效」）。脚本返回 `token|x|deviceId|captcha`。

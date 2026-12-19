@@ -3,14 +3,14 @@
  * Copyright (C) 2026 CYQawa  (AGPL-3.0)
  *
  * 移植自 Android 端 data/network/{C139Api,C139Constants,C139DeviceInfo,C139Kouling}.kt 与
- * data/repository/C139ResolveRepository.kt，只保留网盘分享主链路：
+ * data/repository/C139ResolveRepository.kt：
  *   resolveShare   → getOutLinkGeneral（取标题 + 明文提取码）+ getOutLinkInfoV6（列根目录）
  *   listDir        → getOutLinkInfoV6（pCaID + 200 条翻页）
  *   getDownloadUrl → dlFromOutLinkV3（data.redrUrl，OBS 预签名直链，约 900s 有效）
+ *   个人云盘管理   → PersonalDriveApi（personal-kd-njs 的明文 JSON + Authorization + mcloud-sign）
  *
- * 按任务要求省略（与 NetdiskApi 契约无关）：账号密码/短信登录、上传、转存与临时目录清理、
- * 改名/移动/删除、配额、创建分享、缩略图、个人云盘管理接口（personal-kd-njs 的 mcloud-* 全套
- * 上下文头）、口令 XML 链路（AES-192，见文件末尾说明）。
+ * 按任务要求省略（与 NetdiskApi 契约无关）：账号密码/短信登录、上传、转存与临时目录清理、移动、
+ * 创建分享、缩略图、口令 XML 链路（AES-192，见文件末尾说明）。
  *
  * 协议要点（照抄原实现，改动前先看 Android 侧注释）：
  *   1. 分享请求体一律 AES-128-CBC（固定密钥 PVGDwmcvfs1uV3d1，随机 IV 前置 16 字节）后 base64；
@@ -28,6 +28,7 @@ import { HttpClient, HttpRequest, HttpResponse } from '../network/HttpClient';
 import { DownloadEntry, ShareDetail, ShareFile } from '../model/ShareModels';
 import { SharePlatform } from '../model/Platform';
 import { NetdiskApi } from './NetdiskApi';
+import { DriveQuota, PersonalDriveApi } from './PersonalDriveApi';
 
 // ---------- 分享接口 JSON 结构（全部用 interface 描述，JSON.parse 后 as 断言） ----------
 
@@ -145,6 +146,40 @@ interface C139DlReqBody {
 
 interface C139DlReqWrap {
   dlFromOutLinkReqV3: C139DlReqBody;
+}
+
+/** 个人云盘（personal-kd-njs）列表项：type == "folder" 为目录，size / updatedAt 可能是数字或字符串 */
+interface C139CloudItem {
+  fileId?: string;
+  name?: string;
+  size?: string | number;
+  type?: string;
+  updatedAt?: string | number;
+}
+
+/** 个人云盘接口 data 节点：列表 / 建目录 / 下载 / 配额共用一个宽松结构 */
+interface C139CloudData {
+  items?: C139CloudItem[];
+  nextPageCursor?: string | null;
+  fileId?: string;
+  url?: string;
+  size?: string | number;
+  name?: string;
+  diskSize?: string | number;
+  freeDiskSize?: string | number;
+  quotaList?: C139QuotaItem[];
+}
+
+interface C139QuotaItem {
+  usedSize?: string | number;
+}
+
+interface C139CloudResp {
+  success?: boolean;
+  code?: string | number;
+  message?: string;
+  desc?: string;
+  data?: C139CloudData;
 }
 
 /**
@@ -345,11 +380,33 @@ class C139Codec {
  * 与 Android 端一致由 WebView 登录后抓取。分享列目录允许匿名（原实现即匿名端点），
  * 取直链必须能解出账号（account），否则抛中文错误要求登录。
  */
-export class C139Api implements NetdiskApi {
+export class C139Api implements NetdiskApi, PersonalDriveApi {
   // ---- 常量（对齐 C139Constants.kt） ----
   private static readonly LOGIN_URL: string = 'https://yun.139.com/m/#/login';
   /** 抓 Cookie 的主域名（fast login 的 Os_SSo_Sid + RMKEY 在此域） */
   private static readonly COOKIE_DOMAIN: string = 'https://mail.10086.cn';
+  /** 个人云盘管理 host：明文 JSON + Authorization + mcloud-sign */
+  private static readonly CLOUD_BASE: string = 'https://personal-kd-njs.yun.139.com';
+  private static readonly FILE_LIST_URL: string = `${C139Api.CLOUD_BASE}/hcy/file/list`;
+  private static readonly FILE_CREATE_URL: string = `${C139Api.CLOUD_BASE}/hcy/file/create`;
+  private static readonly FILE_UPDATE_URL: string = `${C139Api.CLOUD_BASE}/hcy/file/update`;
+  private static readonly BATCH_TRASH_URL: string = `${C139Api.CLOUD_BASE}/hcy/recyclebin/batchTrash`;
+  private static readonly DOWNLOAD_URL: string = `${C139Api.CLOUD_BASE}/hcy/file/getDownloadUrl`;
+  private static readonly QUOTA_URL: string = 'https://user-njs.yun.139.com/user/disk/quota/detail';
+  /** 个人盘根目录约定：与列表 parentFileId 一致，用 "/" 而不是空串 */
+  private static readonly ROOT_FILE_ID: string = '/';
+  /** 个人盘管理接口渠道/上下文头（缺失 → 04000005 认证失败；值来自成功抓包，别改） */
+  private static readonly YUN_CHANNEL_SOURCE: string = '10000034';
+  private static readonly MCLOUD_VERSION: string = '7.17.9';
+  private static readonly MCLOUD_CLIENT: string = '10701';
+  private static readonly MCLOUD_CHANNEL: string = '1000101';
+  private static readonly YUN_MODULE_TYPE: string = '100';
+  private static readonly M4C_SRC: string = '10002';
+  private static readonly M4C_CALLER: string = 'PC';
+  private static readonly CLOUD_X_DEVICEINFO: string =
+    '||9|7.17.9|chrome|116.0.0.0|2cdaf7ada9e353c70eba99092e177991||windows 10||zh-CN|||';
+  private static readonly CLOUD_X_CLIENT_INFO: string =
+    '||9|7.17.9|chrome|116.0.0.0|2cdaf7ada9e353c70eba99092e177991||windows 10||zh-CN|||dW5kZWZpbmVk||';
   private static readonly SHARE_LIST_URL: string =
     'https://share-kd-njs.yun.139.com/yun-share/richlifeApp/devapp/IOutLink/getOutLinkInfoV6';
   private static readonly SHARE_LINK_URL: string =
@@ -519,6 +576,183 @@ export class C139Api implements NetdiskApi {
     return entry;
   }
 
+  // ---------- PersonalDriveApi（个人云盘管理） ----------
+
+  /** 空间配额：diskSize / freeDiskSize（MB）；优先 quotaList[0].usedSize，失败返回 null */
+  async getQuota(cookie: string): Promise<DriveQuota | null> {
+    const authorization: string = C139Api.authorizationOfCookie(cookie);
+    if (authorization.length === 0) {
+      return null;
+    }
+    const account: string = C139Api.accountOfCookie(cookie);
+    if (account.length === 0) {
+      return null;
+    }
+    try {
+      const plain: string = `{"userDomainId":"","commonAccountInfo":{"account":${C139Api.quote(account)},` +
+        `"accountType":1}}`;
+      const raw: string = await this.cloudPost(C139Api.QUOTA_URL, plain, authorization, cookie, true);
+      const resp: C139CloudResp = C139Api.parseCloudResponse(raw, '查询空间配额');
+      C139Api.checkCloud(resp, '查询空间配额');
+      const data: C139CloudData | undefined = resp.data;
+      if (data === undefined || data === null) {
+        return null;
+      }
+      const total: number = C139Api.num(data.diskSize, 0) * 1024 * 1024;
+      if (total <= 0) {
+        return null;
+      }
+      let used: number = -1;
+      const quotaList: C139QuotaItem[] | undefined = data.quotaList;
+      if (quotaList !== undefined && quotaList !== null && quotaList.length > 0 &&
+        quotaList[0] !== undefined && quotaList[0] !== null) {
+        used = C139Api.num(quotaList[0].usedSize, -1) * 1024 * 1024;
+      }
+      if (used < 0) {
+        used = total - C139Api.num(data.freeDiskSize, 0) * 1024 * 1024;
+      }
+      if (used < 0) {
+        used = 0;
+      }
+      return new DriveQuota(used, total);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  /**
+   * 列个人盘目录：POST /hcy/file/list（明文 JSON + Authorization + mcloud-sign）。
+   * 按 nextPageCursor 翻页并按 fid 去重；根目录与创建目录统一传 "/"。
+   */
+  async listPersonalDir(dirId: string, cookie: string): Promise<ShareFile[]> {
+    const authorization: string = C139Api.requireAuthorization(cookie);
+    const parent: string = dirId.trim().length > 0 ? dirId.trim() : C139Api.ROOT_FILE_ID;
+    const all: ShareFile[] = [];
+    const seen: Map<string, boolean> = new Map<string, boolean>();
+    let cursor: string = '';
+    for (let pages: number = 0; pages < 200; pages++) {
+      // pageCursor 必须是 JSON null（不是字符串 "null"），否则服务端当无效游标并反复返回第一页
+      const cursorJson: string = cursor.length > 0 ? C139Api.quote(cursor) : 'null';
+      const plain: string = `{"pageInfo":{"pageSize":100,"pageCursor":${cursorJson}},` +
+        `"orderBy":"updated_at","orderDirection":"DESC",` +
+        `"parentFileId":${C139Api.quote(parent)},` +
+        `"imageThumbnailStyleList":["Small","Large"]}`;
+      const raw: string = await this.cloudPost(C139Api.FILE_LIST_URL, plain, authorization);
+      const resp: C139CloudResp = C139Api.parseCloudResponse(raw, '获取文件列表');
+      C139Api.checkCloud(resp, '获取文件列表');
+      const data: C139CloudData | undefined = resp.data;
+      if (data === undefined || data === null) {
+        break;
+      }
+      const items: C139CloudItem[] | undefined = data.items;
+      if (items === undefined || items === null || items.length === 0) {
+        break;
+      }
+      for (let i: number = 0; i < items.length; i++) {
+        const item: C139CloudItem = items[i];
+        if (item === undefined || item === null) {
+          continue;
+        }
+        const fid: string = C139Api.text(item.fileId);
+        if (fid.length === 0 || seen.has(fid)) {
+          continue;
+        }
+        seen.set(fid, true);
+        const isDir: boolean = C139Api.text(item.type) === 'folder';
+        const file: ShareFile = ShareFile.of(fid, C139Api.text(item.name), isDir,
+          isDir ? 0 : C139Api.num(item.size, 0));
+        file.updatedAt = C139Api.parseTime(item.updatedAt);
+        all.push(file);
+      }
+      const next: string | null | undefined = data.nextPageCursor;
+      if (next === undefined || next === null) {
+        break;
+      }
+      const nextText: string = C139Api.text(next);
+      if (nextText.length === 0 || nextText === 'null' || nextText === cursor) {
+        break;
+      }
+      cursor = nextText;
+    }
+    return all;
+  }
+
+  /** 下载直链：POST /hcy/file/getDownloadUrl（OBS 预签名约 900s）；下载需 PC UA + 官方 Referer */
+  async getPersonalDownloadUrl(fid: string, cookie: string): Promise<DownloadEntry> {
+    const authorization: string = C139Api.requireAuthorization(cookie);
+    const fileId: string = fid.trim();
+    if (fileId.length === 0) {
+      throw new Error('139 下载参数不完整：缺少文件 ID');
+    }
+    const plain: string = `{"fileId":${C139Api.quote(fileId)}}`;
+    const raw: string = await this.cloudPost(C139Api.DOWNLOAD_URL, plain, authorization);
+    const resp: C139CloudResp = C139Api.parseCloudResponse(raw, '获取下载直链');
+    C139Api.checkCloud(resp, '获取下载直链');
+    const data: C139CloudData | undefined = resp.data;
+    if (data === undefined || data === null) {
+      throw new Error('139 取直链失败：响应缺少 data 节点');
+    }
+    const url: string = C139Api.text(data.url);
+    if (url.length === 0) {
+      throw new Error('139 取直链失败：服务端未返回下载地址（可能已过期或文件已删除）');
+    }
+    const entry: DownloadEntry = new DownloadEntry();
+    entry.name = C139Api.first([C139Api.text(data.name), fileId]);
+    entry.url = url;
+    entry.size = C139Api.firstNumber([data.size], -1);
+    const headers: Record<string, string> = {};
+    headers['User-Agent'] = C139Api.PC_UA;
+    headers['Referer'] = 'https://yun.139.com/';
+    entry.headers = headers;
+    return entry;
+  }
+
+  /** 新建文件夹：POST /hcy/file/create（type=folder，重名 force_rename） */
+  async createPersonalFolder(parentId: string, name: string, cookie: string): Promise<void> {
+    const authorization: string = C139Api.requireAuthorization(cookie);
+    const folderName: string = name.trim();
+    if (folderName.length === 0) {
+      throw new Error('文件夹名称不能为空');
+    }
+    const parent: string = parentId.trim().length > 0 ? parentId.trim() : C139Api.ROOT_FILE_ID;
+    const plain: string = `{"parentFileId":${C139Api.quote(parent)},"name":${C139Api.quote(folderName)},` +
+      `"description":"","type":"folder","fileRenameMode":"force_rename"}`;
+    const raw: string = await this.cloudPost(C139Api.FILE_CREATE_URL, plain, authorization);
+    const resp: C139CloudResp = C139Api.parseCloudResponse(raw, '新建文件夹');
+    C139Api.checkCloud(resp, '新建文件夹');
+  }
+
+  /** 重命名：POST /hcy/file/update */
+  async renamePersonalFile(fid: string, newName: string, cookie: string): Promise<void> {
+    const authorization: string = C139Api.requireAuthorization(cookie);
+    const fileId: string = fid.trim();
+    const name: string = newName.trim();
+    if (fileId.length === 0) {
+      throw new Error('139 重命名参数不完整：缺少文件 ID');
+    }
+    if (name.length === 0) {
+      throw new Error('新名称不能为空');
+    }
+    const plain: string = `{"fileId":${C139Api.quote(fileId)},"name":${C139Api.quote(name)},` +
+      `"description":""}`;
+    const raw: string = await this.cloudPost(C139Api.FILE_UPDATE_URL, plain, authorization);
+    const resp: C139CloudResp = C139Api.parseCloudResponse(raw, '重命名');
+    C139Api.checkCloud(resp, '重命名');
+  }
+
+  /** 删除（移入回收站，异步任务）：POST /hcy/recyclebin/batchTrash */
+  async deletePersonalFileById(fid: string, cookie: string): Promise<void> {
+    const authorization: string = C139Api.requireAuthorization(cookie);
+    const fileId: string = fid.trim();
+    if (fileId.length === 0) {
+      throw new Error('139 删除参数不完整：缺少文件 ID');
+    }
+    const plain: string = `{"fileIds":[${C139Api.quote(fileId)}]}`;
+    const raw: string = await this.cloudPost(C139Api.BATCH_TRASH_URL, plain, authorization);
+    const resp: C139CloudResp = C139Api.parseCloudResponse(raw, '删除文件');
+    C139Api.checkCloud(resp, '删除文件');
+  }
+
   // ---------- 分享链路内部实现 ----------
 
   /** 分页拉完整个目录（每页 200，偏移到 MAX_BEGIN 为止） */
@@ -637,6 +871,103 @@ export class C139Api implements NetdiskApi {
       return null;
     }
     return list[0];
+  }
+
+  // ---------- 个人云盘请求层 ----------
+
+  private static requireAuthorization(cookie: string): string {
+    const authorization: string = C139Api.authorizationOfCookie(cookie);
+    if (authorization.length === 0) {
+      throw new Error('139 网盘登录态缺少 authorization，请重新登录');
+    }
+    return authorization;
+  }
+
+  /** 拼 JSON 字符串字面量（转义交给 JSON.stringify，避免手写引号出错） */
+  private static quote(value: string): string {
+    return JSON.stringify(value);
+  }
+
+  private static parseCloudResponse(raw: string, what: string): C139CloudResp {
+    try {
+      return JSON.parse(raw) as C139CloudResp;
+    } catch (err) {
+      throw new Error(`139 ${what}失败：响应格式异常`);
+    }
+  }
+
+  /** 管理接口成功判定：success 非 false 且 code ∈ {"0000","0"} */
+  private static checkCloud(resp: C139CloudResp, what: string): void {
+    const code: string = C139Api.text(resp.code);
+    if (resp.success !== false && (code === '0000' || code === '0')) {
+      return;
+    }
+    const message: string = C139Api.first([
+      C139Api.text(resp.message), C139Api.text(resp.desc), `${what}失败`
+    ]);
+    const suffix: string = code.length > 0 ? `（错误码 ${code}）` : '';
+    throw new Error(`139 ${what}失败：${message}${suffix}`);
+  }
+
+  /**
+   * 个人网盘管理专用 POST（对齐 Android C139Api.cloudPost）：
+   * 明文 JSON，Authorization + mcloud-sign（按明文算），不带 hcy-cool-flag；
+   * 必须带全套 x-yun-* / mcloud-* 渠道头，缺一即 04000005 认证失败。
+   * cookie 仅用于配额 / 创建分享等需要 Cookie 的接口；needSkey 时追加 Cookie 里的 skey。
+   */
+  private async cloudPost(url: string, plainBody: string, authorization: string,
+    cookie: string = '', needSkey: boolean = false): Promise<string> {
+    const headers: Record<string, string> = {};
+    headers['Authorization'] = authorization;
+    headers['mcloud-sign'] = await C139Api.signHeader(plainBody);
+    headers['x-yun-channel-source'] = C139Api.YUN_CHANNEL_SOURCE;
+    headers['x-yun-app-channel'] = C139Api.YUN_CHANNEL_SOURCE;
+    headers['x-huawei-channelSrc'] = C139Api.YUN_CHANNEL_SOURCE;
+    headers['mcloud-version'] = C139Api.MCLOUD_VERSION;
+    headers['mcloud-client'] = C139Api.MCLOUD_CLIENT;
+    headers['mcloud-channel'] = C139Api.MCLOUD_CHANNEL;
+    headers['mcloud-route'] = '001';
+    headers['x-yun-module-type'] = C139Api.YUN_MODULE_TYPE;
+    headers['x-yun-api-version'] = 'v1';
+    headers['x-yun-svc-type'] = '1';
+    headers['x-SvcType'] = '1';
+    headers['caller'] = 'web';
+    headers['x-inner-ntwk'] = '2';
+    headers['CMS-DEVICE'] = 'default';
+    headers['x-m4c-src'] = C139Api.M4C_SRC;
+    headers['x-m4c-caller'] = C139Api.M4C_CALLER;
+    headers['X-Deviceinfo'] = C139Api.CLOUD_X_DEVICEINFO;
+    headers['x-yun-client-info'] = C139Api.CLOUD_X_CLIENT_INFO;
+    headers['INNER-HCY-ROUTER-HTTPS'] = '1';
+    headers['Sec-Fetch-Site'] = 'same-site';
+    headers['Sec-Fetch-Mode'] = 'cors';
+    headers['Sec-Fetch-Dest'] = 'empty';
+    headers['X-Requested-With'] = 'mark.via';
+    headers['Content-Type'] = 'application/json;charset=UTF-8';
+    headers['User-Agent'] = C139Api.PC_UA;
+    headers['Origin'] = 'https://yun.139.com';
+    headers['Referer'] = 'https://yun.139.com/';
+    headers['Accept'] = 'application/json, text/plain, */*';
+    if (cookie.trim().length > 0) {
+      headers['Cookie'] = cookie;
+      if (needSkey) {
+        const skey: string = C139Api.cookieValue(cookie, 'skey');
+        if (skey.length > 0) {
+          headers['mcloud-skey'] = skey;
+        }
+      }
+    }
+    let res: HttpResponse;
+    try {
+      res = await HttpClient.send(HttpRequest.post(url, plainBody, headers));
+    } catch (err) {
+      throw new Error(`139 个人云盘请求失败：${C139Api.errorText(err as Object)}`);
+    }
+    const text: string = res.text;
+    if (text.length === 0) {
+      throw new Error(`139 个人云盘接口返回空响应（HTTP ${res.status}）`);
+    }
+    return text;
   }
 
   // ---------- 请求层 ----------

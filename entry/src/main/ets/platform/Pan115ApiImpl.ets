@@ -2,11 +2,12 @@
  * YunX (云析) 鸿蒙版 - 115 网盘
  * Copyright (C) 2026 CYQawa  (AGPL-3.0)
  *
- * 逐条对齐 Android 端（只保留分享解析主链路）：
+ * 逐条对齐 Android 端：
  * - data/network/Pan115Constants.kt     → Pan115Constants
  * - data/network/Pan115Crypto.kt        → Pan115Crypto（电脑端 downurl 的 RSA/XOR 协议，逐行照搬）
  * - data/network/Pan115Api.kt           → Pan115Api 的请求层 / checkState / CDN Cookie 提取
  * - data/repository/Pan115ResolveRepository.kt → resolveShare / listDir / getDownloadUrl
+ * - 个人云盘管理                        → PersonalDriveApi（/files 列目录、配额、增删改、个人盘直链）
  *
  * 与其它平台不同的两点（原实现注释里的坑，别改）：
  * - 直链必须带**分享者** user_id（不是自己的 UID），它只出现在 share/snap 的 userinfo 里，
@@ -22,6 +23,7 @@ import { HttpClient, HttpRequest, HttpResponse } from '../network/HttpClient';
 import { SharePlatform } from '../model/Platform';
 import { DownloadEntry, ShareDetail, ShareFile } from '../model/ShareModels';
 import { NetdiskApi } from './NetdiskApi';
+import { DriveQuota, PersonalDriveApi } from './PersonalDriveApi';
 
 // ---------------------------------------------------------------------------
 // 小工具
@@ -254,6 +256,13 @@ export class Pan115Constants {
 
   // ---------- 接口 ----------
   static readonly USER_INFO_URL: string = `${Pan115Constants.API_BASE}/user/info?ct=json`;
+  static readonly FILES_URL: string = `${Pan115Constants.API_BASE}/files`;
+  static readonly INDEX_INFO_URL: string =
+    `${Pan115Constants.API_BASE}/files/index_info?count_space_nums=1`;
+  static readonly FILE_ADD_URL: string = `${Pan115Constants.API_BASE}/files/add`;
+  static readonly FILE_RENAME_URL: string = `${Pan115Constants.API_BASE}/files/batch_rename`;
+  static readonly FILE_DELETE_URL: string = `${Pan115Constants.API_BASE}/rb/delete`;
+  static readonly FILE_DOWNLOAD_URL: string = `${Pan115Constants.API_BASE}/files/download`;
   static readonly SHARE_SNAP_URL: string = `${Pan115Constants.API_BASE}/share/snap`;
   static readonly SHARE_DOWNLOAD_URL: string = `${Pan115Constants.API_BASE}/share/downurl`;
   /** 电脑端取链接口（加密协议，见 Pan115Crypto） */
@@ -263,6 +272,7 @@ export class Pan115Constants {
 
   // ---------- 参数 ----------
   static readonly ROOT_CID: string = '0';
+  static readonly AID_PERSONAL: string = '1';
   static readonly PAGE_LIMIT: number = 100;
   static readonly SHARE_PAGE_LIMIT: number = 100;
 
@@ -789,6 +799,50 @@ class Pan115PickCodePayload {
   pickcode: string = '';
 }
 
+/** 个人盘列表项：文件夹没有 fid（自身 ID 在 cid），文件用 fid；pc = pickcode */
+interface Pan115PersonalItem {
+  fid?: string;
+  cid?: string;
+  pid?: string;
+  n?: string;
+  s?: number | string;
+  pc?: string;
+  t?: string;
+}
+
+interface Pan115PersonalListEnvelope extends Pan115State {
+  data?: Pan115PersonalItem[];
+  count?: number;
+}
+
+interface Pan115QuotaSize {
+  size?: number | string;
+}
+
+interface Pan115QuotaInfo {
+  all_total?: Pan115QuotaSize;
+  all_use?: Pan115QuotaSize;
+}
+
+interface Pan115QuotaData {
+  space_info?: Pan115QuotaInfo;
+}
+
+interface Pan115QuotaEnvelope extends Pan115State {
+  data?: Pan115QuotaData;
+}
+
+/** 个人盘网页端直链响应（data.file_url） */
+interface Pan115PersonalWebData {
+  file_url?: string;
+  file_name?: string;
+  file_size?: string | number;
+}
+
+interface Pan115PersonalWebEnvelope extends Pan115State {
+  data?: Pan115PersonalWebData;
+}
+
 /** 一次 share/snap 的结果 */
 class Pan115SharePage {
   files: ShareFile[] = [];
@@ -802,11 +856,19 @@ class Pan115SharePage {
 // 115 网盘实现
 // ---------------------------------------------------------------------------
 
-export class Pan115Api implements NetdiskApi {
+export class Pan115Api implements NetdiskApi, PersonalDriveApi {
   /** 客户端 UA（版本号由 appversion 接口刷新；版本过低会被 50029 拒发直链） */
   private static clientUa: string = Pan115Constants.clientUa(Pan115Constants.CLIENT_UA_VERSION_FALLBACK);
   /** 版本号进程内只拉一次 */
   private static clientVersionFetched: boolean = false;
+  /** 个人盘列表拿到的 pickcode（fid → pc），取链必需；列表加载时填充 */
+  private static pickCodes: Map<string, string> = new Map<string, string>();
+  /** 个人盘文件/目录的父目录 ID（fid → pid/cid），删除接口需要 */
+  private static parentIds: Map<string, string> = new Map<string, string>();
+  /** 个人盘文件名缓存（fid → 名称），取链失败兜底/补全 */
+  private static personalNames: Map<string, string> = new Map<string, string>();
+  /** 上述缓存所属的 115 账号（切换账号时清空，避免串用旧 fid 的 pickcode / 父目录） */
+  private static cacheUid: string = '';
 
   // ---------- 平台元信息 ----------
 
@@ -842,6 +904,270 @@ export class Pan115Api implements NetdiskApi {
       Log.warn(`115 登录态校验失败：${e.message}`);
       return false;
     }
+  }
+
+  // ---------- PersonalDriveApi（个人云盘管理） ----------
+
+  /** 网盘空间：GET /files/index_info?count_space_nums=1（data.space_info.all_total / all_use） */
+  async getQuota(cookie: string): Promise<DriveQuota | null> {
+    if (cookie.trim().length === 0) {
+      return null;
+    }
+    try {
+      const text: string = await this.getText(
+        Pan115Constants.INDEX_INFO_URL, cookie, Pan115Constants.REFERER);
+      const envelope: Pan115QuotaEnvelope = JSON.parse(text) as Pan115QuotaEnvelope;
+      this.checkState(envelope, '获取 115 空间信息失败');
+      const data: Pan115QuotaData | undefined = envelope.data;
+      if (data === undefined || data === null) {
+        return null;
+      }
+      const space: Pan115QuotaInfo | undefined = data.space_info;
+      if (space === undefined || space === null) {
+        return null;
+      }
+      const total: number = space.all_total === undefined || space.all_total === null
+        ? 0 : numOr(space.all_total.size, 0);
+      const used: number = space.all_use === undefined || space.all_use === null
+        ? 0 : numOr(space.all_use.size, 0);
+      return new DriveQuota(used, total);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  /**
+   * 列个人盘目录：GET /files?aid=1&cid=&o=user_ptime&asc=0&offset=&show_dir=1&limit=100...
+   * 目录项没有 fid（自身 ID 在 cid），文件项 fid 是自身 ID、cid 是父目录；
+   * 同时缓存 pc（pickcode，取直链必需）与父目录 ID（删除必需）。
+   */
+  async listPersonalDir(dirId: string, cookie: string): Promise<ShareFile[]> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录 115 网盘');
+    }
+    this.prepareCache(cookie);
+    const cid: string = dirId.trim().length > 0 ? dirId.trim() : Pan115Constants.ROOT_CID;
+    const all: ShareFile[] = [];
+    const seen: Map<string, boolean> = new Map<string, boolean>();
+    let offset: number = 0;
+    for (let pages: number = 0; pages < 50; pages++) {
+      const url: string = `${Pan115Constants.FILES_URL}` +
+        `?aid=${Pan115Constants.AID_PERSONAL}` +
+        `&cid=${encodeURIComponent(cid)}` +
+        `&o=user_ptime&asc=0&offset=${offset}&show_dir=1` +
+        `&limit=${Pan115Constants.PAGE_LIMIT}` +
+        `&snap=0&natsort=1&record_open_time=1&count_folders=1&format=json`;
+      const text: string = await this.getText(url, cookie, Pan115Constants.REFERER);
+      let envelope: Pan115PersonalListEnvelope;
+      try {
+        envelope = JSON.parse(text) as Pan115PersonalListEnvelope;
+      } catch (err) {
+        throw new Error('115 个人盘目录响应无法解析，接口结构可能已变更');
+      }
+      this.checkState(envelope, '获取 115 个人盘文件列表失败');
+      const items: Pan115PersonalItem[] | undefined = envelope.data;
+      if (items === undefined || items === null || items.length === 0) {
+        break;
+      }
+      for (let i: number = 0; i < items.length; i++) {
+        const item: Pan115PersonalItem = items[i];
+        if (item === undefined || item === null) {
+          continue;
+        }
+        const fidRaw: string = strOr(item.fid, '');
+        const isDir: boolean = fidRaw.length === 0;
+        const id: string = isDir ? strOr(item.cid, '') : fidRaw;
+        if (id.length === 0 || seen.has(id)) {
+          continue;
+        }
+        seen.set(id, true);
+        const name: string = strOr(item.n, '');
+        const file: ShareFile = ShareFile.of(id, name, isDir, isDir ? 0 : numOr(item.s, 0));
+        file.updatedAt = parseTimeMs(item.t);
+        all.push(file);
+        const parent: string = isDir ? strOr(item.pid, '') : strOr(item.cid, '');
+        Pan115Api.parentIds.set(id, parent.length > 0 ? parent : cid);
+        const pickCode: string = strOr(item.pc, '');
+        if (pickCode.length > 0) {
+          Pan115Api.pickCodes.set(id, pickCode);
+        }
+        if (name.length > 0) {
+          Pan115Api.personalNames.set(id, name);
+        }
+      }
+      offset += items.length;
+      const total: number = numOr(envelope.count, 0);
+      if (items.length < Pan115Constants.PAGE_LIMIT || (total > 0 && all.length >= total)) {
+        break;
+      }
+    }
+    return all;
+  }
+
+  /**
+   * 个人盘直链：优先电脑端加密接口（大文件只有它能取），失败回退网页端 /files/download。
+   * 需要列表阶段缓存的 pickcode（pc）；文件太大时网页端会报 50028。
+   */
+  async getPersonalDownloadUrl(fid: string, cookie: string): Promise<DownloadEntry> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录 115 网盘');
+    }
+    const fileId: string = fid.trim();
+    if (fileId.length === 0) {
+      throw new Error('115 下载参数不完整：缺少文件 ID');
+    }
+    const pickCode: string = Pan115Api.pickCodes.get(fileId) ?? '';
+    if (pickCode.length === 0) {
+      throw new Error('115 缺少文件 pickcode，请刷新当前目录后重试');
+    }
+    await this.ensureClientUa();
+    const cachedName: string = Pan115Api.personalNames.get(fileId) ?? '';
+    try {
+      const entry: DownloadEntry = await this.appDownloadUrl(pickCode, cookie);
+      if (cachedName.length > 0 && (entry.name.length === 0 || entry.name === pickCode)) {
+        entry.name = cachedName;
+      }
+      return entry;
+    } catch (err) {
+      const e = err as Error;
+      Log.warn(`115 个人盘电脑端取链失败，回退网页端接口：${e.message}`);
+    }
+    return await this.webPersonalDownloadUrl(pickCode, fileId, cookie, cachedName);
+  }
+
+  /** 新建文件夹：POST /files/add（表单 pid + cname） */
+  async createPersonalFolder(parentId: string, name: string, cookie: string): Promise<void> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录 115 网盘');
+    }
+    const folderName: string = name.trim();
+    if (folderName.length === 0) {
+      throw new Error('文件夹名称不能为空');
+    }
+    const pid: string = parentId.trim().length > 0 ? parentId.trim() : Pan115Constants.ROOT_CID;
+    const body: string = `${this.formField('pid', pid)}&${this.formField('cname', folderName)}`;
+    const envelope: Pan115State = await this.postFormPersonal(
+      Pan115Constants.FILE_ADD_URL, cookie, body);
+    this.checkState(envelope, '创建 115 文件夹失败');
+  }
+
+  /** 重命名：POST /files/batch_rename（fid + file_name + files_new_name[fid]） */
+  async renamePersonalFile(fid: string, newName: string, cookie: string): Promise<void> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录 115 网盘');
+    }
+    const fileId: string = fid.trim();
+    const name: string = newName.trim();
+    if (fileId.length === 0) {
+      throw new Error('115 重命名参数不完整：缺少文件 ID');
+    }
+    if (name.length === 0) {
+      throw new Error('新名称不能为空');
+    }
+    const body: string = `${this.formField('fid', fileId)}` +
+      `&${this.formField('file_name', name)}` +
+      `&${this.formField(`files_new_name[${fileId}]`, name)}`;
+    const envelope: Pan115State = await this.postFormPersonal(
+      Pan115Constants.FILE_RENAME_URL, cookie, body);
+    this.checkState(envelope, '重命名 115 文件失败');
+  }
+
+  /** 删除（移入回收站）：POST /rb/delete；errno=800007 需要再确认一次，带 ignore_warn=1 */
+  async deletePersonalFileById(fid: string, cookie: string): Promise<void> {
+    if (cookie.trim().length === 0) {
+      throw new Error('请先登录 115 网盘');
+    }
+    const fileId: string = fid.trim();
+    if (fileId.length === 0) {
+      throw new Error('115 删除参数不完整：缺少文件 ID');
+    }
+    const parent: string = Pan115Api.parentIds.get(fileId) ?? '';
+    if (parent.length === 0) {
+      throw new Error('115 缺少文件父目录信息，请刷新当前目录后重试');
+    }
+    const body: string = `${this.formField('pid', parent)}` +
+      `&${this.formField('fid[0]', fileId)}&ignore_warn=1`;
+    let envelope: Pan115State = await this.postFormPersonal(
+      Pan115Constants.FILE_DELETE_URL, cookie, body);
+    if (this.errnoOf(envelope) === Pan115Constants.ERRNO_NEED_CONFIRM) {
+      envelope = await this.postFormPersonal(Pan115Constants.FILE_DELETE_URL, cookie, body);
+    }
+    this.checkState(envelope, '删除 115 文件失败');
+  }
+
+  // ---------- 个人盘内部工具 ----------
+
+  /** 缓存按 115 UID 隔离：换号后清空 pickcode / 父目录 / 名称缓存 */
+  private prepareCache(cookie: string): void {
+    const uid: string = Pan115Constants.extractUserId(cookie);
+    if (uid !== Pan115Api.cacheUid) {
+      Pan115Api.cacheUid = uid;
+      Pan115Api.pickCodes.clear();
+      Pan115Api.parentIds.clear();
+      Pan115Api.personalNames.clear();
+    }
+  }
+
+  /** 网页端个人盘直链兜底：GET /files/download?pickcode=（会下发 CDN Cookie） */
+  private async webPersonalDownloadUrl(pickCode: string, fileId: string, cookie: string,
+    cachedName: string): Promise<DownloadEntry> {
+    const url: string = `${Pan115Constants.FILE_DOWNLOAD_URL}?pickcode=${encodeURIComponent(pickCode)}`;
+    const headers: Record<string, string> = this.baseHeaders(
+      cookie, Pan115Constants.DOWNLOAD_REFERER, Pan115Api.clientUa);
+    const res: HttpResponse = await this.sendOnce(HttpRequest.get(url, headers), '个人盘直链');
+    const text: string = res.text;
+    if (text.length === 0) {
+      throw new Error(`115 返回空响应（HTTP ${res.status}）`);
+    }
+    let envelope: Pan115PersonalWebEnvelope;
+    try {
+      envelope = JSON.parse(text) as Pan115PersonalWebEnvelope;
+    } catch (err) {
+      throw new Error(`115 个人盘直链响应无法解析（HTTP ${res.status}）`);
+    }
+    this.checkState(envelope, '获取 115 个人盘下载直链失败');
+    const data: Pan115PersonalWebData | undefined = envelope.data;
+    if (data === undefined || data === null) {
+      throw new Error('115 未返回个人盘下载直链');
+    }
+    const fileUrl: string = strOr(data.file_url, '');
+    if (fileUrl.length === 0) {
+      throw new Error('115 未返回有效下载直链，文件可能超出网页端大小限制');
+    }
+    const entry: DownloadEntry = new DownloadEntry();
+    const fetchedName: string = strOr(data.file_name, '');
+    entry.name = fetchedName.length > 0 ? fetchedName : (cachedName.length > 0 ? cachedName : fileId);
+    entry.url = fileUrl;
+    entry.size = readNumber(data.file_size, -1);
+    const cdnCookie: string = Pan115Api.downloadCookie(res.headers);
+    entry.headers = this.downloadHeaders(cookie, cdnCookie);
+    return entry;
+  }
+
+  /** 个人盘表单 POST：application/x-www-form-urlencoded + 桌面 UA + X-Requested-With + Cookie */
+  private async postFormPersonal(url: string, cookie: string, body: string): Promise<Pan115State> {
+    const headers: Record<string, string> = this.baseHeaders(
+      cookie, Pan115Constants.REFERER, Pan115Constants.WEB_UA);
+    headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=utf-8';
+    const res: HttpResponse = await this.sendOnce(HttpRequest.post(url, body, headers), '个人盘操作');
+    const text: string = res.text;
+    if (text.length === 0) {
+      throw new Error(`115 返回空响应（HTTP ${res.status}）`);
+    }
+    try {
+      return JSON.parse(text) as Pan115State;
+    } catch (err) {
+      throw new Error(`115 个人盘响应无法解析（HTTP ${res.status}）`);
+    }
+  }
+
+  /** 表单字段编码（key/value 都走 URL 编码，对齐 URLEncoder + x-www-form-urlencoded） */
+  private formField(key: string, value: string): string {
+    return `${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
+  }
+
+  private errnoOf(envelope: Pan115State): number {
+    return numOr(envelope.errno, numOr(envelope.errNo, 0));
   }
 
   // ---------- 分享解析 ----------

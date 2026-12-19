@@ -5,6 +5,8 @@
 
 import { SharePlatform } from '../model/Platform';
 import { BaiduApi } from './BaiduApiImpl';
+import { C139Api } from './C139ApiImpl';
+import { Pan115Api } from './Pan115ApiImpl';
 import { Pan123Api } from './Pan123ApiImpl';
 import { PersonalDriveApi } from './PersonalDriveApi';
 import { QuarkApi } from './QuarkApiImpl';
@@ -25,6 +27,10 @@ export class PersonalDriveRegistry {
         return new Pan123Api();
       case SharePlatform.XUNLEI:
         return new XunleiApi();
+      case SharePlatform.C139:
+        return new C139Api();
+      case SharePlatform.PAN115:
+        return new Pan115Api();
       case SharePlatform.WEBDAV:
         return new WebDavApi();
       default:
@@ -39,6 +45,8 @@ export class PersonalDriveRegistry {
       SharePlatform.BAIDU,
       SharePlatform.PAN123,
       SharePlatform.XUNLEI,
+      SharePlatform.C139,
+      SharePlatform.PAN115,
       SharePlatform.WEBDAV
     ];
   }
