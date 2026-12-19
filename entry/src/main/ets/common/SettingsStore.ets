@@ -111,6 +111,18 @@ export class SettingsStore {
     AppStorage.setOrCreate('accountVersion', v);
   }
 
+  /**
+   * 静默更新凭据（自动刷新 token 用）：持久化但不递增 accountVersion，
+   * 避免刷新 token 反过来触发页面重载/再次请求形成循环。
+   */
+  updateCookieQuiet(platform: SharePlatform, cookie: string): void {
+    if (this.store === null) {
+      return;
+    }
+    this.store.putSync(`account.${platform}.cookie`, cookie);
+    this.store.flush();
+  }
+
   clearCookie(platform: SharePlatform): void {
     this.setCookie(platform, '');
   }

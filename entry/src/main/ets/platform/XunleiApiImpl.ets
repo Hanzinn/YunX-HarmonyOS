@@ -550,6 +550,18 @@ interface XunleiCaptchaResponse {
   expires_in?: number;
 }
 
+/** /v1/auth/token 刷新响应（OAuth refresh_token 换新 access_token / refresh_token） */
+interface XunleiTokenRefreshResp {
+  access_token?: string;
+  refresh_token?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  expires_in?: number | string;
+  error?: string;
+  error_description?: string;
+  message?: string;
+}
+
 interface XunleiFileItem {
   id?: string;
   name?: string;
@@ -742,6 +754,12 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
   private static webCaptchaToken: string = '';
   /** 是否网页通道凭据（即使 deviceId 为空也算，签名算法与 client_id 必须跟着变） */
   private static webChannel: boolean = false;
+  /** 网页 token 的 refresh_token（登录脚本第 4 段）；用于 401 / 临过期时自动换新 token */
+  private static webRefreshToken: string = '';
+  /** 进程内最新的 access_token：刷新后旧调用方仍拿着旧 token，panCall 会优先用更新的一枚 */
+  private static webAccessToken: string = '';
+  /** 并发请求同时 401 时共用一次刷新 */
+  private static refreshTask: Promise<string> | null = null;
 
   /** 凭据里分隔 token / 网页 deviceId / 网页 captcha 的分隔符（JWT 是 base64url+点，不会出现 `|`） */
   static readonly WEB_META_SEPARATOR: string = '|x|';
@@ -770,9 +788,18 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
    * 否则用户明明登录成功，却因为一次接口抖动被判定为未登录、凭据根本存不进去。
    */
   async checkLogin(cookie: string): Promise<boolean> {
-    const token: string = this.tokenOf(cookie);
+    let token: string = this.tokenOf(cookie);
     if (token.length === 0) {
       return false;
+    }
+    // JWT 快过期就先静默换新（网页登录的 refresh_token），避免每次启动都先撞一次 401
+    if (XunleiApi.webChannel && XunleiApi.webRefreshToken.length > 0 &&
+      this.webTokenNearExpiry(token)) {
+      try {
+        token = await this.refreshWebToken();
+      } catch (err) {
+        Log.warn(`迅雷登录态预刷新失败，继续用旧 token 校验：${(err as Error).message}`);
+      }
     }
     const deviceId: string = XunleiDeviceFingerprint.deviceId();
     try {
@@ -1268,10 +1295,22 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
     // 上游匿名走的是 `guestDeviceId = newDeviceId()`（现生成的 32 位）。混用会让匿名也 400。
     const effectiveDeviceId: string = (!anonymous && XunleiApi.webDeviceId.length > 0)
       ? XunleiApi.webDeviceId : deviceId;
+    // 同一流程里前面已经刷新过 token 时，调用方手里的旧 token 换成进程内最新的一枚
+    let accessToken: string = token;
+    if (!anonymous && XunleiApi.webChannel && XunleiApi.webAccessToken.length > 0 &&
+      accessToken !== XunleiApi.webAccessToken) {
+      if (this.jwtExp(accessToken) <= this.jwtExp(XunleiApi.webAccessToken)) {
+        accessToken = XunleiApi.webAccessToken;
+      }
+    }
     let captchaToken: string = anonymous ? '' : await this.ensureCaptcha(effectiveDeviceId, action, false);
-    let attempt: number = 0;
-    while (attempt < 2) {
-      const headers: Record<string, string> = this.panHeaders(token, effectiveDeviceId, captchaToken, anonymous);
+    let refreshed: boolean = false;
+    let captchaRetried: boolean = false;
+    let attempts: number = 0;
+    while (attempts < 3) {
+      attempts++;
+      const headers: Record<string, string> = this.panHeaders(
+        accessToken, effectiveDeviceId, captchaToken, anonymous);
       const request: HttpRequest = isPost ? HttpRequest.post(url, body, headers) : HttpRequest.get(url, headers);
       request.quiet4xx = true;
       const res: HttpResponse = await this.sendOnce(request, action);
@@ -1290,12 +1329,25 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
         return text;
       }
       if (!anonymous && (res.status === 401 || errorText === 'unauthenticated')) {
+        if (!refreshed && XunleiApi.webChannel) {
+          refreshed = true;
+          Log.warn(`迅雷 pan 响应 401，尝试用 refresh_token 自动续期 ${action} HTTP=${res.status} err=${errorText}`);
+          try {
+            accessToken = await this.refreshWebToken();
+          } catch (err) {
+            const e = err as Error;
+            throw new Error(`迅雷登录态已失效，请重新登录迅雷网盘（${e.message}）`);
+          }
+          // refreshWebToken 已清空 captcha 缓存；换新 token 后重新取一枚
+          captchaToken = await this.ensureCaptcha(effectiveDeviceId, action, false);
+          continue;
+        }
         Log.warn(`迅雷 pan 响应异常 ${action} HTTP=${res.status} err=${errorText} ` +
           `desc=${strOr(envelope.error_description, '')} msg=${strOr(envelope.message, '')}`);
         throw new Error('迅雷登录态已失效，请重新登录迅雷网盘');
       }
-      if ((errorText === 'captcha_invalid' || errorText === 'captcha_required') && attempt === 0) {
-        attempt++;
+      if ((errorText === 'captcha_invalid' || errorText === 'captcha_required') && !captchaRetried) {
+        captchaRetried = true;
         XunleiApi.captchaToken = '';
         XunleiApi.captchaExpiresAt = 0;
         XunleiApi.captchaDeviceId = '';
@@ -1310,7 +1362,7 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
       }
       throw new Error(this.describeError(envelope, res.status));
     }
-    throw new Error('迅雷验证码刷新失败，请稍后重试');
+    throw new Error('迅雷请求重试次数用尽，请稍后重试');
   }
 
   /** 统一把网络层异常包成中文错误 */
@@ -1479,16 +1531,25 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
       text = text.substring(7).trim();
     }
 
-    // 拆网页附加信息
+    // 拆网页附加信息（第 4 段 refresh_token 为 2026-12 新增，老 3 段凭据仍兼容）
     const parts: string[] = text.split(XunleiApi.WEB_META_SEPARATOR);
     if (parts.length >= 2) {
-      text = parts[0].trim();
+      let incomingAccess: string = parts[0].trim();
       XunleiApi.webChannel = true;
       const rawDeviceId: string = parts.length > 1 ? parts[1].trim() : '';
       XunleiApi.webDeviceId = XunleiApi.normalizeWebDeviceId(rawDeviceId);
-      if (XunleiApi.webDeviceId !== rawDeviceId) {
-      }
       XunleiApi.webCaptchaToken = parts.length > 2 ? parts[2].trim() : '';
+      const incomingRefresh: string = parts.length > 3 ? parts[3].trim() : '';
+      if (incomingRefresh.length > 0) {
+        // 同一账号：cookie 可能是自动刷新前读出的旧凭据，静态里的新 token 若 exp 更大则优先
+        if (incomingRefresh === XunleiApi.webRefreshToken && XunleiApi.webAccessToken.length > 0 &&
+          this.jwtExp(incomingAccess) <= this.jwtExp(XunleiApi.webAccessToken)) {
+          incomingAccess = XunleiApi.webAccessToken;
+        }
+        XunleiApi.webRefreshToken = incomingRefresh;
+        XunleiApi.webAccessToken = incomingAccess;
+      }
+      text = incomingAccess;
       // 换账号时清掉旧 captcha 缓存，避免拿上一个账号的 token
       XunleiApi.captchaToken = '';
       XunleiApi.captchaExpiresAt = 0;
@@ -1513,6 +1574,122 @@ export class XunleiApi implements NetdiskApi, PersonalDriveApi {
       }
     }
     return text;
+  }
+
+  /** JWT 是否临近/已经过期（提前 60s 视为过期，与 Wenxi 的刷新阈值一致） */
+  private webTokenNearExpiry(token: string): boolean {
+    const exp: number = this.jwtExp(token);
+    if (exp <= 0) {
+      return false;
+    }
+    return exp <= Math.floor(Date.now() / 1000) + 60;
+  }
+
+  /** JWT exp（秒）；解析失败返回 0 */
+  private jwtExp(token: string): number {
+    const payload: string = this.jwtPayload(token);
+    if (payload.length === 0) {
+      return 0;
+    }
+    try {
+      const claims: XunleiJwtClaims = JSON.parse(payload) as XunleiJwtClaims;
+      return claims.exp ?? 0;
+    } catch (err) {
+      return 0;
+    }
+  }
+
+  /**
+   * 用网页登录的 refresh_token 静默换新 access_token（参考 Wenxi xunlei.dart `_refresh`）：
+   * POST https://xluser-ssl.xunlei.com/v1/auth/token
+   * body: { grant_type: refresh_token, client_id: 网页 client_id, refresh_token }
+   * 网页通道没有 client_secret；带 X-Device-Id / X-Client-Id / Origin / Referer / 桌面 UA。
+   * 成功后写回静态缓存与 SettingsStore（静默更新，不触发页面重载循环）。
+   */
+  private async refreshWebToken(): Promise<string> {
+    const pending: Promise<string> | null = XunleiApi.refreshTask;
+    if (pending !== null) {
+      return await pending;
+    }
+    const task: Promise<string> = this.performRefreshWebToken();
+    XunleiApi.refreshTask = task;
+    try {
+      return await task;
+    } finally {
+      XunleiApi.refreshTask = null;
+    }
+  }
+
+  private async performRefreshWebToken(): Promise<string> {
+    const refresh: string = XunleiApi.webRefreshToken;
+    if (refresh.length === 0) {
+      throw new Error('凭据中没有 refresh_token，请重新打开迅雷登录页保存一次登录态');
+    }
+    const device: string = XunleiApi.webDeviceId.length > 0
+      ? XunleiApi.webDeviceId : XunleiDeviceFingerprint.deviceId();
+    const payload: string = `{"grant_type":"refresh_token",` +
+      `"client_id":${JSON.stringify(XunleiConstants.WEB_CLIENT_ID)},` +
+      `"refresh_token":${JSON.stringify(refresh)}}`;
+    const headers: Record<string, string> = {};
+    headers['User-Agent'] = XunleiConstants.WEB_DESKTOP_UA;
+    headers['Content-Type'] = 'application/json';
+    headers['Accept'] = 'application/json, text/plain, */*';
+    headers['X-Device-Id'] = device;
+    headers['X-Client-Id'] = XunleiConstants.WEB_CLIENT_ID;
+    headers['Origin'] = 'https://pan.xunlei.com';
+    headers['Referer'] = 'https://pan.xunlei.com/';
+    let res: HttpResponse;
+    try {
+      const req: HttpRequest = HttpRequest.post(
+        `${XunleiConstants.AUTH_BASE}/v1/auth/token`, payload, headers);
+      req.quiet4xx = true;
+      res = await HttpClient.send(req);
+    } catch (err) {
+      const e = err as Error;
+      throw new Error(`自动续期请求失败：${e.message}`);
+    }
+    const text: string = res.text;
+    if (text.length === 0) {
+      throw new Error(`自动续期返回空响应（HTTP ${res.status}）`);
+    }
+    let resp: XunleiTokenRefreshResp;
+    try {
+      resp = JSON.parse(text) as XunleiTokenRefreshResp;
+    } catch (err) {
+      throw new Error(`自动续期响应无法解析（HTTP ${res.status}）`);
+    }
+    const accessA: string = strOr(resp.access_token, '');
+    const accessB: string = strOr(resp.accessToken, '');
+    const newAccess: string = accessA.length > 0 ? accessA : accessB;
+    if (newAccess.length === 0) {
+      const desc: string = strOr(resp.error_description, '');
+      const message: string = strOr(resp.message, '');
+      const error: string = strOr(resp.error, '');
+      const detail: string = desc.length > 0 ? desc : (message.length > 0 ? message : error);
+      throw new Error(`服务端拒绝自动续期（HTTP ${res.status}${detail.length > 0 ? `：${detail}` : ''}）`);
+    }
+    const refreshA: string = strOr(resp.refresh_token, '');
+    const refreshB: string = strOr(resp.refreshToken, '');
+    const newRefresh: string = refreshA.length > 0 ? refreshA : (refreshB.length > 0 ? refreshB : refresh);
+    XunleiApi.webAccessToken = newAccess;
+    XunleiApi.webRefreshToken = newRefresh;
+    // 旧 captcha 可能与会话绑定，清缓存让下一次 ensureCaptcha 重新签发
+    XunleiApi.captchaToken = '';
+    XunleiApi.captchaExpiresAt = 0;
+    XunleiApi.captchaDeviceId = '';
+    XunleiApi.captchaAction = '';
+    if (XunleiApi.currentUserId.length === 0) {
+      const sub: string = this.jwtSub(newAccess);
+      if (sub.length > 0) {
+        XunleiApi.currentUserId = sub;
+      }
+    }
+    // 保持 LoginProfiles.xunleiScript 的 4 段格式；静默写盘，不递增 accountVersion
+    const cookie: string = `${newAccess}${XunleiApi.WEB_META_SEPARATOR}${device}` +
+      `${XunleiApi.WEB_META_SEPARATOR}${XunleiApi.webCaptchaToken}` +
+      `${XunleiApi.WEB_META_SEPARATOR}${newRefresh}`;
+    SettingsStore.get().updateCookieQuiet(SharePlatform.XUNLEI, cookie);
+    return newAccess;
   }
 
   /**

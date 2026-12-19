@@ -146,10 +146,12 @@ export class LoginProfiles {
   }
 
   /**
-   * 迅雷专用脚本：返回 `access_token|x|deviceId|x|captchaToken`。
+   * 迅雷专用脚本：返回 `access_token|x|deviceId|x|captchaToken|x|refreshToken`。
    *
    * 为什么不能只取 access_token：网页版 token 必须配**网页** client_id + 网页 deviceId
    * 走网页 captcha 通道，否则 pan 接口回 `captcha_invalid`（真机表现为「接口错误 验证码无效」）。
+   * 第 4 段 refreshToken 用于 401 / token 过期后的静默续期（XunleiApi.refreshWebToken），
+   * 老凭据只有前 3 段，仍可解析，只是过期后需要重新打开登录页抓一次 refreshToken。
    *
    * deviceId 的取法与 pan.xunlei.com 自己的算法**必须逐字一致**（来源：网页打包产物里的 `$()`）：
    * ```js
@@ -164,7 +166,7 @@ export class LoginProfiles {
    */
   static xunleiScript(): string {
     return `(function(){try{` +
-      `var tok='',dev='',cap='',bestExp=-1;` +
+      `var tok='',dev='',cap='',rtk='',bestExp=-1;` +
       // 多个 credentials_* 并存时取 exp 最大的那个：老实现取「第一个」，
       // 页面里留着一个过期 token 就会一直 401（真机：页面显示已登录、App 判未登录）
       `var expOf=function(t){try{var p=t.split('.')[1];if(!p){return 0;}` +
@@ -177,7 +179,7 @@ export class LoginProfiles {
       `try{var o=JSON.parse(v);` +
       `if(o&&o.access_token){var t=String(o.access_token);var ex=expOf(t);` +
       `if(!tok||ex>bestExp){bestExp=ex;tok=t;dev=String(o.device_id||o.deviceId||'');` +
-      `cap=String(o.captcha_token||'');}}}` +
+      `cap=String(o.captcha_token||'');rtk=String(o.refresh_token||o.refreshToken||'');}}}` +
       `catch(e){if(v.length>40&&!tok){tok=v;}}}}` +
       `for(var j=0;j<window.localStorage.length;j++){` +
       `var ck=window.localStorage.key(j);if(!ck){continue;}` +
@@ -200,7 +202,7 @@ export class LoginProfiles {
       `var c=document.cookie.match(/(?:^|;\\s*)XLA_CI=([^;]+)/);` +
       `if(c){var cid=decodeURIComponent(c[1]);if(cid.length===32){dev=cid;}}}` +
       `if(!tok){return '';}` +
-      `return tok+'|x|'+dev+'|x|'+cap;` +
+      `return tok+'|x|'+dev+'|x|'+cap+'|x|'+rtk;` +
       `}catch(e){return '';}})()`;
   }
 

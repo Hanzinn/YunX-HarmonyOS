@@ -123,6 +123,11 @@ export class AccountMonitor {
       const ok: boolean = await api.checkLogin(cookie);
       if (ok) {
         this.states.set(platform, 'valid');
+      } else if (platform === SharePlatform.XUNLEI) {
+        // 迅雷网页 token 短命，网页端通常仍是登录态；XunleiApi 已尝试 refresh_token 续期，
+        // 仍失败（多半是旧凭据没有 refresh_token）只记「待验证」，不弹「账号已失效」提示。
+        this.states.set(platform, 'unknown');
+        Log.warn('迅雷登录态待验证：自动续期未完成，可打开登录页重新保存一次');
       } else {
         this.states.set(platform, 'invalid');
         Log.warn(`${platformDisplayName(platform)} 登录态已失效`);
