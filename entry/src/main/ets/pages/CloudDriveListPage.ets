@@ -153,21 +153,13 @@ struct CloudDriveListPage {
           router.back();
         })
 
-        Column({ space: 0 }) {
-          Text('网盘列表')
-            .fontSize(Type.title)
-            .fontWeight(Weight.strong)
-            .fontColor(AppTheme.textPrimary(this.isDark))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text('选择网盘查看文件，列表显示登录状态与容量')
-            .fontSize(Type.cap)
-            .fontColor(AppTheme.textSecondary(this.isDark))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
+        Text('个人云盘')
+          .fontSize(Type.title)
+          .fontWeight(Weight.strong)
+          .fontColor(AppTheme.textPrimary(this.isDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
 
         if (this.loading) {
           LoadingProgress()

@@ -250,27 +250,20 @@ struct CloudDrivePage {
           router.back();
         })
 
-        Column({ space: 0 }) {
-          Text('个人云盘')
+        Row({ space: 6 }) {
+          Image(platformLogo(this.activePlatform))
+            .width(22)
+            .height(22)
+            .borderRadius(6)
+          Text(platformDisplayName(this.activePlatform))
             .fontSize(Type.title)
             .fontWeight(Weight.strong)
             .fontColor(AppTheme.textPrimary(this.isDark))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Row({ space: 4 }) {
-            Image(platformLogo(this.activePlatform))
-              .width(12)
-              .height(12)
-              .borderRadius(3)
-            Text(platformDisplayName(this.activePlatform))
-              .fontSize(Type.cap)
-              .fontColor(AppTheme.textSecondary(this.isDark))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-          .alignItems(VerticalAlign.Center)
+            .layoutWeight(1)
         }
-        .alignItems(HorizontalAlign.Start)
+        .alignItems(VerticalAlign.Center)
         .layoutWeight(1)
 
         if (this.loggedIn) {
