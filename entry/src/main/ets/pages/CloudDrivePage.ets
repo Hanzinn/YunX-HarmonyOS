@@ -288,6 +288,8 @@ struct CloudDrivePage {
   platformTabs() {
     Scroll() {
       Row({ space: 8 }) {
+        // key 带 accountVersion：登录/退出后强制重建平台项，名称后的 ✔ 才会实时出现/消失
+        // （ForEach 只按 key 复用子节点，直接读 SettingsStore 的 if 条件不会随账号变化刷新）
         ForEach(PersonalDriveRegistry.supportedPlatforms(), (p: SharePlatform) => {
           Row({ space: 6 }) {
             Image(platformLogo(p))
@@ -298,8 +300,9 @@ struct CloudDrivePage {
               .fontSize(Type.cap)
               .fontWeight(this.activePlatform === p ? Weight.medium : Weight.normal)
               .fontColor(this.activePlatform === p ? Color.White : AppTheme.textPrimary(this.isDark))
-            if (SettingsStore.get().getCookie(p).length > 0 && this.activePlatform !== p) {
-              LineIcon({ name: 'check', iconSize: 12, tone: 'green' })
+            if (SettingsStore.get().getCookie(p).length > 0) {
+              // 选中态是蓝底白字，用白色勾；其余平台沿用绿色勾
+              LineIcon({ name: 'check', iconSize: 12, tone: this.activePlatform === p ? 'white' : 'green' })
             }
           }
           .padding({ left: 10, right: 12, top: 7, bottom: 7 })
@@ -318,7 +321,7 @@ struct CloudDrivePage {
               this.loadCurrentDir();
             }
           })
-        }, (p: SharePlatform) => p)
+        }, (p: SharePlatform) => `${p}_${this.accountVersion}`)
       }
       .padding({ left: 24, right: 24, top: 6, bottom: 6 })
     }
