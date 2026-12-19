@@ -36,22 +36,8 @@ class DriveCrumb {
   }
 }
 
-/** 网盘列表项：登录状态 / 容量 / 是否已尝试读取容量；revision 用于强制刷新 ForEach 行 */
-class DriveListItem {
-  platform: SharePlatform = SharePlatform.QUARK;
-  loggedIn: boolean = false;
-  quota: DriveQuota | null = null;
-  checked: boolean = false;
-  revision: number = 0;
-
-  constructor(platform: SharePlatform, loggedIn: boolean, quota: DriveQuota | null = null,
-    checked: boolean = false, revision: number = 0) {
-    this.platform = platform;
-    this.loggedIn = loggedIn;
-    this.quota = quota;
-    this.checked = checked;
-    this.revision = revision;
-  }
+interface CloudDriveRouteParams {
+  platform?: SharePlatform;
 }
 
 @Entry
@@ -76,11 +62,6 @@ struct CloudDrivePage {
   @State showNewFolder: boolean = false;
   @State showRename: boolean = false;
   @State showWebDav: boolean = false;
-  /** 网盘列表半屏弹窗：显示各网盘登录态与容量，点击切换当前网盘 */
-  @State showDriveList: boolean = false;
-  @State driveItems: DriveListItem[] = [];
-  @State driveListLoading: boolean = false;
-  private driveListSeq: number = 0;
   @State davUrl: string = '';
   @State davUser: string = '';
   @State davPass: string = '';
@@ -92,12 +73,18 @@ struct CloudDrivePage {
   private loadSeq: number = 0;
 
   aboutToAppear(): void {
-    // 优先选中第一个已登录的平台
-    const list = PersonalDriveRegistry.supportedPlatforms();
-    for (let i = 0; i < list.length; i++) {
-      if (SettingsStore.get().getCookie(list[i]).length > 0) {
-        this.activePlatform = list[i];
-        break;
+    // 从「个人云盘」网盘列表传入要打开的网盘；没有参数时兜底选第一个已登录平台
+    const params = router.getParams() as CloudDriveRouteParams;
+    if (params !== undefined && params !== null && params.platform !== undefined &&
+      params.platform !== null && `${params.platform}`.length > 0) {
+      this.activePlatform = params.platform;
+    } else {
+      const list = PersonalDriveRegistry.supportedPlatforms();
+      for (let i = 0; i < list.length; i++) {
+        if (SettingsStore.get().getCookie(list[i]).length > 0) {
+          this.activePlatform = list[i];
+          break;
+        }
       }
     }
     this.loadCurrentDir();
@@ -108,7 +95,6 @@ struct CloudDrivePage {
       GlassBackground()
       Column({ space: 0 }) {
         this.header()
-        // 平台切换改为标题栏「网盘列表」入口，页面顶部不再放横向平台标签
 
         if (!this.loggedIn) {
           this.notLoggedInState()
@@ -204,15 +190,14 @@ struct CloudDrivePage {
     .height('100%')
     .backgroundColor(AppTheme.pageBg(this.isDark))
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    .bindSheet(this.showLogin || this.showDriveList || this.showNewFolder || this.showRename ||
-      this.showWebDav, this.sheetBuilder(), {
-      height: this.showLogin || this.showDriveList ? SheetSize.LARGE : SheetSize.MEDIUM,
+    .bindSheet(this.showLogin || this.showNewFolder || this.showRename || this.showWebDav,
+      this.sheetBuilder(), {
+      height: this.showLogin ? SheetSize.LARGE : SheetSize.MEDIUM,
       showClose: false,
       dragBar: true,
       backgroundColor: AppTheme.cardBg(this.isDark),
       onDisappear: () => {
         this.showLogin = false;
-        this.showDriveList = false;
         this.showNewFolder = false;
         this.showRename = false;
         this.showWebDav = false;
@@ -238,8 +223,6 @@ struct CloudDrivePage {
           this.showLogin = false;
         }
       })
-    } else if (this.showDriveList) {
-      this.driveListSheet()
     } else if (this.showWebDav) {
       this.webDavSheet()
     } else if (this.showNewFolder) {
@@ -289,18 +272,6 @@ struct CloudDrivePage {
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
-
-        Button('网盘列表')
-          .fontSize(Type.cap)
-          .fontWeight(Weight.medium)
-          .fontColor(AppTheme.textPrimary(this.isDark))
-          .height(32)
-          .padding({ left: 10, right: 10 })
-          .backgroundColor(AppTheme.chipBg(this.isDark))
-          .borderRadius(10)
-          .onClick(() => {
-            this.openDriveList();
-          })
 
         if (this.loggedIn) {
           Button() {
@@ -555,123 +526,6 @@ struct CloudDrivePage {
     .justifyContent(FlexAlign.Center)
   }
 
-  /** 网盘列表：显示所有个人云盘平台的登录状态与容量；点击行切换/进入或去登录 */
-  @Builder
-  driveListSheet() {
-    Column({ space: 12 }) {
-      Row({ space: 8 }) {
-        Column({ space: 2 }) {
-          Text('网盘列表')
-            .fontSize(Type.head)
-            .fontWeight(Weight.strong)
-            .fontColor(AppTheme.textPrimary(this.isDark))
-          Text('点击已登录网盘进入文件，未登录网盘可在此登录')
-            .fontSize(Type.cap)
-            .fontColor(AppTheme.textSecondary(this.isDark))
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-
-        if (this.driveListLoading) {
-          LoadingProgress()
-            .width(20)
-            .height(20)
-            .color(AppTheme.brand(this.isDark))
-        }
-        Button() {
-          LineIcon({ name: 'refresh', iconSize: Type.body, tone: 'muted' })
-        }
-        .width(34)
-        .height(34)
-        .padding(0)
-        .backgroundColor(AppTheme.chipBg(this.isDark))
-        .borderRadius(10)
-        .accessibilityText('刷新网盘列表')
-        .onClick(() => {
-          this.refreshDriveList(true);
-        })
-      }
-      .width('100%')
-
-      Scroll() {
-        Column({ space: 8 }) {
-          ForEach(this.driveItems, (item: DriveListItem) => {
-            Row({ space: 12 }) {
-              Image(platformLogo(item.platform))
-                .width(36)
-                .height(36)
-                .borderRadius(10)
-              Column({ space: 4 }) {
-                Row({ space: 6 }) {
-                  Text(platformDisplayName(item.platform))
-                    .fontSize(Type.body)
-                    .fontWeight(Weight.medium)
-                    .fontColor(AppTheme.textPrimary(this.isDark))
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Text(this.driveStatusText(item))
-                    .fontSize(Type.cap)
-                    .fontColor(item.loggedIn ? $r('app.color.success') : AppTheme.textMuted(this.isDark))
-                }
-                .alignItems(VerticalAlign.Center)
-
-                if (item.loggedIn) {
-                  if (this.driveHasQuota(item)) {
-                    Row({ space: 8 }) {
-                      Progress({ value: this.drivePercent(item), total: 100, type: ProgressType.Linear })
-                        .width(64)
-                        .height(4)
-                        .color(this.drivePercent(item) > 90 ? $r('app.color.danger') : AppTheme.brand(this.isDark))
-                        .backgroundColor(AppTheme.divider(this.isDark))
-                      Text(this.driveQuotaText(item))
-                        .fontSize(Type.cap)
-                        .fontColor(AppTheme.textSecondary(this.isDark))
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .layoutWeight(1)
-                    }
-                    .width('100%')
-                    .alignItems(VerticalAlign.Center)
-                  } else {
-                    Text(this.driveQuotaHint(item))
-                      .fontSize(Type.cap)
-                      .fontColor(AppTheme.textMuted(this.isDark))
-                  }
-                } else {
-                  Text(item.platform === SharePlatform.WEBDAV ? '配置后可浏览文件' : '登录后可浏览文件与容量')
-                    .fontSize(Type.cap)
-                    .fontColor(AppTheme.textMuted(this.isDark))
-                }
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
-
-              Text(this.driveActionText(item))
-                .fontSize(Type.cap)
-                .fontWeight(Weight.medium)
-                .fontColor(AppTheme.brand(this.isDark))
-            }
-            .width('100%')
-            .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-            .backgroundColor(AppTheme.glassBg(this.isDark))
-            .borderRadius(16)
-            .border({ width: 1, color: AppTheme.glassBorder(this.isDark) })
-            .onClick(() => {
-              this.onDriveItemTap(item);
-            })
-          }, (item: DriveListItem) => `${item.platform}_${item.revision}_${item.loggedIn}`)
-        }
-        .width('100%')
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .scrollBar(BarState.Off)
-    }
-    .width('100%')
-    .height('100%')
-    .padding({ left: 24, right: 24, top: 18, bottom: Math.max(24, this.navBarH + 12) })
-  }
-
   @Builder
   webDavSheet() {
     Column({ space: 12 }) {
@@ -815,148 +669,6 @@ struct CloudDrivePage {
     .padding({ left: 24, right: 24, top: 18, bottom: Math.max(24, this.navBarH + 12) })
   }
 
-  // ---------- 网盘列表（入口） ----------
-
-  private openDriveList(): void {
-    this.showDriveList = true;
-    this.refreshDriveList(false);
-  }
-
-  /** 刷新所有平台登录态，并为已登录平台并发读取容量 */
-  private async refreshDriveList(resetQuota: boolean): Promise<void> {
-    const seq: number = ++this.driveListSeq;
-    const platforms: SharePlatform[] = PersonalDriveRegistry.supportedPlatforms();
-    const previous: Map<SharePlatform, DriveListItem> = new Map<SharePlatform, DriveListItem>();
-    if (!resetQuota) {
-      for (let i: number = 0; i < this.driveItems.length; i++) {
-        previous.set(this.driveItems[i].platform, this.driveItems[i]);
-      }
-    }
-    const next: DriveListItem[] = [];
-    const jobs: Promise<void>[] = [];
-    for (let i: number = 0; i < platforms.length; i++) {
-      const p: SharePlatform = platforms[i];
-      const cookie: string = SettingsStore.get().getCookie(p);
-      const logged: boolean = cookie.length > 0;
-      const oldRow: DriveListItem | undefined = previous.get(p);
-      let oldQuota: DriveQuota | null = null;
-      let oldChecked: boolean = false;
-      let revision: number = 0;
-      if (oldRow !== undefined && oldRow !== null) {
-        revision = oldRow.revision;
-        if (oldRow.loggedIn === logged) {
-          oldQuota = oldRow.quota;
-          oldChecked = oldRow.checked;
-        }
-      }
-      next.push(new DriveListItem(p, logged, oldQuota, oldChecked, revision));
-      if (logged) {
-        const api = PersonalDriveRegistry.apiFor(p);
-        if (api !== null) {
-          jobs.push(api.getQuota(cookie).then((q: DriveQuota | null) => {
-            if (seq === this.driveListSeq) {
-              this.updateDriveRow(p, q);
-            }
-          }).catch(() => {
-            if (seq === this.driveListSeq) {
-              this.updateDriveRow(p, null);
-            }
-          }));
-        }
-      }
-    }
-    this.driveItems = next;
-    this.driveListLoading = jobs.length > 0;
-    if (jobs.length === 0) {
-      return;
-    }
-    await Promise.all(jobs);
-    if (seq === this.driveListSeq) {
-      this.driveListLoading = false;
-    }
-  }
-
-  private updateDriveRow(platform: SharePlatform, quota: DriveQuota | null): void {
-    const next: DriveListItem[] = [];
-    for (let i: number = 0; i < this.driveItems.length; i++) {
-      const row: DriveListItem = this.driveItems[i];
-      if (row.platform === platform) {
-        next.push(new DriveListItem(row.platform, row.loggedIn, quota, true, row.revision + 1));
-      } else {
-        next.push(row);
-      }
-    }
-    this.driveItems = next;
-  }
-
-  /** 点击网盘列表项：已登录直接进入该平台文件列表；未登录／未配置则转到对应登录/配置弹窗 */
-  private onDriveItemTap(item: DriveListItem): void {
-    const p: SharePlatform = item.platform;
-    const loggedNow: boolean = SettingsStore.get().getCookie(p).length > 0;
-    this.activePlatform = p;
-    this.crumbs = [];
-    this.searchKeyword = '';
-    this.quota = null;
-    this.errorMsg = '';
-    this.showDriveList = false;
-    if (p === SharePlatform.WEBDAV) {
-      if (loggedNow) {
-        this.loadCurrentDir();
-      } else {
-        const cfg = WebDavApi.parseConfig(SettingsStore.get().getCookie(SharePlatform.WEBDAV));
-        this.davUrl = cfg?.url ?? '';
-        this.davUser = cfg?.user ?? '';
-        this.davPass = cfg?.pass ?? '';
-        this.showWebDav = true;
-      }
-      return;
-    }
-    if (loggedNow) {
-      this.loadCurrentDir();
-    } else {
-      this.showLogin = true;
-    }
-  }
-
-  private driveStatusText(item: DriveListItem): string {
-    if (item.platform === SharePlatform.WEBDAV) {
-      return item.loggedIn ? '已配置' : '未配置';
-    }
-    return item.loggedIn ? '已登录' : '未登录';
-  }
-
-  private driveActionText(item: DriveListItem): string {
-    if (item.platform === SharePlatform.WEBDAV) {
-      return item.loggedIn ? '进入' : '配置';
-    }
-    return item.loggedIn ? '进入' : '登录';
-  }
-
-  private driveHasQuota(item: DriveListItem): boolean {
-    return item.loggedIn && item.quota !== null && item.quota !== undefined && item.quota.total > 0;
-  }
-
-  private drivePercent(item: DriveListItem): number {
-    if (item.quota === null || item.quota === undefined || item.quota.total <= 0) {
-      return 0;
-    }
-    return Math.min(100, Math.max(0, Math.round(item.quota.used / item.quota.total * 100)));
-  }
-
-  private driveQuotaText(item: DriveListItem): string {
-    if (!this.driveHasQuota(item) || item.quota === null) {
-      return '';
-    }
-    return `${DownloadEngine.formatSize(item.quota.used)} / ${DownloadEngine.formatSize(item.quota.total)}`;
-  }
-
-  private driveQuotaHint(item: DriveListItem): string {
-    if (item.platform === SharePlatform.WEBDAV) {
-      return 'WebDAV 不提供容量查询';
-    }
-    return item.checked ? '容量信息暂不可用' : '正在读取容量…';
-  }
-
   // ---------- 逻辑 ----------
 
   /**
@@ -965,9 +677,6 @@ struct CloudDrivePage {
    * 直接读 SettingsStore 的 isLoggedIn() 不会让页面从「未登录」切到文件列表。
    */
   onAccountVersionChanged(): void {
-    if (this.showDriveList) {
-      this.refreshDriveList(true);
-    }
     const logged: boolean = SettingsStore.get().getCookie(this.activePlatform).length > 0;
     if (!logged) {
       this.loadSeq++;

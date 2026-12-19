@@ -5,6 +5,7 @@
     "pages/SettingsPage",
     "pages/AboutPage",
     "pages/AccountsPage",
+    "pages/CloudDriveListPage",
     "pages/CloudDrivePage"
   ]
 }

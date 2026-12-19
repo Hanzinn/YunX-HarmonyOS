@@ -238,8 +238,8 @@ export struct ProfileView {
   @Builder
   entryCard() {
     Column({ space: 0 }) {
-      this.entryRow('folder', 'brand', 0, '个人云盘', '浏览文件、管理容量与目录', () => {
-        router.pushUrl({ url: 'pages/CloudDrivePage' });
+      this.entryRow('folder', 'brand', 0, '个人云盘', '网盘列表、登录状态、容量与文件', () => {
+        router.pushUrl({ url: 'pages/CloudDriveListPage' });
       })
       Divider().color(AppTheme.divider(this.isDark)).strokeWidth(1)
       this.entryRow('gear', 'brand', 0, '设置', '外观、下载与剪贴板偏好', () => {
